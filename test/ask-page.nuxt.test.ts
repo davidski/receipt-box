@@ -120,6 +120,16 @@ describe('Ask page chat', () => {
     expect(wrapper.text()).not.toContain('Ask about your receipts and prices.')
   })
 
+  it('anchors the starter prompts to the bottom of the empty state, directly above the composer', async () => {
+    const wrapper = await mountAsk()
+    const grid = wrapper.get('button').element.parentElement!
+    const container = grid.parentElement!
+    // mt-auto pushes the grid to the bottom of the flex column; layout itself is not computed under jsdom.
+    expect(grid.classList).toContain('mt-auto')
+    expect(container.lastElementChild).toBe(grid)
+    expect(container.nextElementSibling?.contains(wrapper.get('textarea').element)).toBe(true)
+  })
+
   it('renders streamed text incrementally and sends the whole conversation next turn', async () => {
     let live!: ReturnType<typeof liveStream>
     respond = ({ signal }) => { live = liveStream(signal); return live.response }

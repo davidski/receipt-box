@@ -149,7 +149,7 @@ onBeforeUnmount(stop)
 
     <template v-else-if="enabled">
       <div v-if="!messages.length" class="flex min-h-0 flex-1 flex-col items-start gap-2 overflow-y-auto p-1.5">
-        <div class="grid w-full auto-rows-24 grid-cols-2 gap-2 sm:auto-rows-[4.5rem]">
+        <div class="mt-auto grid w-full auto-rows-24 grid-cols-2 gap-2 sm:auto-rows-[4.5rem]">
           <UButton
             v-for="starter in starters"
             :key="starter"
