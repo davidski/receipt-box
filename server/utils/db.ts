@@ -4,19 +4,25 @@ import { normalizeUnit } from '../../shared/utils/units'
 import { normalizeStoreName, storeNameKey } from '../../shared/utils/store-name'
 import { mergeDuplicateReceipts } from './receipt-query'
 import { seedInitialCategories } from './category-query'
+import { aiConnection, aiSqlReady, setAiSqlReady, setupAiRole } from './ai-database'
 
 let client: ReturnType<typeof postgres> | undefined
+let aiClient: ReturnType<typeof postgres> | undefined
 
-export function db() {
-  if (client) return client
-
+function connectionTarget() {
   const config = useRuntimeConfig()
   const databaseUrl = process.env.DATABASE_URL || config.databaseUrl
   const socketPath = process.env.DATABASE_SOCKET_PATH?.trim()
   if (!databaseUrl) {
     throw createError({ statusCode: 503, statusMessage: 'DATABASE_URL is not configured' })
   }
+  return { databaseUrl, socketPath }
+}
 
+export function db() {
+  if (client) return client
+
+  const { databaseUrl, socketPath } = connectionTarget()
   client = postgres(databaseUrl, {
     path: socketPath || undefined,
     max: 10,
@@ -25,6 +31,17 @@ export function db() {
     transform: postgres.camel
   })
   return client
+}
+
+// Read-only client for the Ask run_sql tool; undefined unless migrate() set up the receiptbox_ai role.
+export function aiDb() {
+  const password = process.env.AI_DATABASE_PASSWORD
+  if (!password || !aiSqlReady()) return undefined
+  if (!aiClient) {
+    const { databaseUrl, socketPath } = connectionTarget()
+    aiClient = postgres(...aiConnection(databaseUrl, socketPath, password))
+  }
+  return aiClient
 }
 
 export async function migrate() {
@@ -440,6 +457,8 @@ export async function migrate() {
       LEFT JOIN grocery_item_categories item_categories ON item_categories.item = entries.item
       LEFT JOIN grocery_categories categories ON categories.id = item_categories.category_id
     `
+    const aiPassword = process.env.AI_DATABASE_PASSWORD
+    setAiSqlReady(aiPassword ? await setupAiRole(tx, aiPassword) : false)
   })
 }
 

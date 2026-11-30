@@ -5,7 +5,7 @@ import { buildMonthlySpend, monthlySpendRows, observations, parsePeriod, reportR
 
 const config = { key: 'sk-secret', model: 'm1', baseUrl: 'https://ai.test/v1' }
 const payload = { period: 'all', periodLabel: 'All time', reportingStart: '2026-01-01', reportingEnd: '2026-03-01', monthlyTotals: [], recentChanges: [] }
-const reply = (text, status = 200) => new Response(JSON.stringify({ choices: [{ message: { content: text } }] }), { status })
+const reply = (text, status = 200) => new Response(JSON.stringify({ output_text: text }), { status })
 const stubFetch = impl => mock.method(globalThis, 'fetch', impl)
 
 beforeEach(clearSummaryCache)
@@ -127,28 +127,32 @@ describe('itemChanges', () => {
 })
 
 describe('summarizeSpending', () => {
-  test('sends reasoning_effort when configured', async () => {
+  test('sends reasoning.effort when configured', async () => {
     const fetchMock = stubFetch(async () => reply('ok'))
     await summarizeSpending({ ...config, model: 'reasoning', reasoningEffort: 'none' }, payload)
-    assert.equal(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).reasoning_effort, 'none')
+    assert.deepEqual(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).reasoning, { effort: 'none' })
   })
 
-  test('posts an OpenAI-compatible request and trims the text', async () => {
+  test('posts a Responses API request and trims the text', async () => {
     const fetchMock = stubFetch(async () => reply('  Spending was steady.  '))
     assert.equal(await summarizeSpending(config, payload), 'Spending was steady.')
     const [url, init] = fetchMock.mock.calls[0].arguments
-    assert.equal(url, 'https://ai.test/v1/chat/completions')
+    assert.equal(url, 'https://ai.test/v1/responses')
     assert.equal(init.method, 'POST')
     assert.equal(init.headers.Authorization, 'Bearer sk-secret')
     assert.ok(init.signal instanceof AbortSignal)
     const body = JSON.parse(init.body)
     assert.equal(body.model, 'm1')
-    assert.equal(body.max_completion_tokens, 1000)
-    assert.equal('reasoning_effort' in body, false)
-    assert.equal(body.messages[0].role, 'system')
-    assert.match(body.messages[0].content, /No markdown/)
-    assert.deepEqual(body.messages[1], { role: 'user', content: JSON.stringify(payload) })
+    assert.equal(body.max_output_tokens, 1000)
+    assert.equal('reasoning' in body, false)
+    assert.match(body.instructions, /No markdown/)
+    assert.equal(body.input, JSON.stringify(payload))
     assert.ok(!init.body.includes('sk-secret'))
+  })
+
+  test('reads text from output[].content[] when output_text is absent', async () => {
+    stubFetch(async () => new Response(JSON.stringify({ output: [{ type: 'reasoning' }, { content: [{ type: 'output_text', text: 'Hello ' }, { type: 'output_text', text: 'there. ' }] }] })))
+    assert.equal(await summarizeSpending(config, payload), 'Hello there.')
   })
 
   test('caches by model and payload', async () => {
@@ -190,10 +194,11 @@ describe('summarizeSpending', () => {
       async () => reply('nope', 500),
       async () => new Response('not json'),
       async () => new Response('null'),
-      async () => new Response(JSON.stringify({ choices: [] })),
+      async () => new Response(JSON.stringify({ output: [] })),
       async () => reply(''),
       async () => reply('   '),
-      async () => new Response(JSON.stringify({ choices: [{ message: { content: 42 } }] }))
+      async () => new Response(JSON.stringify({ output_text: 42 })),
+      async () => new Response(JSON.stringify({ output: [{ content: [{ type: 'refusal', text: 'no' }, { type: 'output_text', text: 7 }] }] }))
     ]
     for (const failure of failures) {
       mock.restoreAll()

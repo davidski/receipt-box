@@ -156,7 +156,7 @@ AI_MODEL=gpt-6-luna
 AI_BASE_URL=https://api.openai.com/v1
 ```
 
-`AI_BASE_URL` can point at any OpenAI-compatible chat completions API. Receipt
+`AI_BASE_URL` can point at any OpenAI-compatible [Responses API](https://platform.openai.com/docs/api-reference/responses) (`POST {AI_BASE_URL}/responses`). Receipt
 Box sends the selected period's monthly spending totals and month-over-month
 changes, plus up to six item-level changes: the largest increases and decreases
 between the latest month and the month before it. Each item name is capped at
@@ -169,6 +169,59 @@ period in local storage. When a refresh fails or returns no summary, the
 highlights tab shows that saved summary labelled **Cached** (and **Cached ·
 updating…** while a refresh runs). With nothing saved, a failed request shows no
 summary.
+
+### Optional Ask chat
+
+With `AI_API_KEY` set, the **Ask** page answers questions about your receipts
+("what got more expensive?", "where am I overpaying?") with streamed replies. The
+model calls read-only tools on the server (item search, price history, price
+anomalies, store price gaps, spending changes) and the page shows each tool it
+ran. Tool results, which include item names, stores, dates and prices from your
+receipts, are sent to the AI provider as part of the conversation. Conversations
+are not saved on the server, but requests use the provider's default response
+storage (Receipt Box does not set `store: false`) because follow-up rounds
+continue with `previous_response_id`. With OpenAI that means tool outputs are
+retained under your account's data-retention settings. Provider and database
+errors are logged on the server; the browser only sees generic messages (except
+`run_sql` database errors, which the model needs).
+
+Ask has no rate limit or spending cap, and one question can make up to six
+provider calls. With `AUTH_MODE=disabled`, anyone who can reach the API can spend
+your key, so keep it behind your proxy or enable OIDC.
+
+`GET /api/ask` returns `{ enabled, sql }`. `POST /api/ask` takes
+`{ messages: [{ role, content }] }` (1-50 messages, 4000 characters each, ending
+with a user message) and streams server-sent events: `text` `{delta}`, `tool`
+`{name, args, rows, truncated, items?, error?}` (`items`: up to 50 distinct item
+names in the result, omitted when there are none), `done` `{}` and `error` `{message}`.
+
+#### Optional free-form SQL tool
+
+Set `AI_DATABASE_PASSWORD` to also let the model write its own `SELECT`
+queries. On startup the application creates or updates a `receiptbox_ai`
+database role with that password and gives it `SELECT` on only
+`grocery_entry_details`, `grocery_receipt_details` and `grocery_categories`
+(no other tables, no writes). Queries run in a read-only transaction with a
+5 second timeout and return at most 200 rows. Setting the password again to a new
+value changes it on the next start.
+
+The SQL connection uses the same host, port, database and `DATABASE_SOCKET_PATH`
+as the main connection, with only the user and password replaced, so your
+`pg_hba.conf` must allow password authentication for `receiptbox_ai` on that path
+(for a Unix socket: `local receiptbox receiptbox_ai scram-sha-256`).
+
+Creating the role needs a database user with `CREATEROLE`. Without it, and
+with no `receiptbox_ai` role already present, the application logs one warning
+and leaves the SQL tool off; everything else in Ask still works. To set the role
+up by hand instead, run this as a privileged user after the application has
+started once (so the views exist), using the same password as
+`AI_DATABASE_PASSWORD`, then restart the application:
+
+```sql
+CREATE ROLE receiptbox_ai LOGIN PASSWORD 'replace-me' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT;
+GRANT USAGE ON SCHEMA public TO receiptbox_ai;
+GRANT SELECT ON grocery_entry_details, grocery_receipt_details, grocery_categories TO receiptbox_ai;
+```
 
 ## Configuration
 
@@ -186,10 +239,11 @@ The application uses these settings:
 | `NUXT_OAUTH_OIDC_REDIRECT_URL` | At container start | Optional explicit public callback URL; recommended behind a reverse proxy |
 | `MEALIE_URL` | At container start | Optional base URL of a Mealie instance; Mealie is disabled unless this and `MEALIE_API_TOKEN` are set |
 | `MEALIE_API_TOKEN` | At container start | Optional Mealie API token used only by the server |
-| `AI_API_KEY` | At container start | Optional API key for the AI spending summary; the summary is disabled when unset |
+| `AI_API_KEY` | At container start | Optional API key for the AI spending summary and the Ask page; both are disabled when unset |
 | `AI_MODEL` | At container start | Optional model name for the summary; defaults to `gpt-6-luna` |
-| `AI_REASONING_EFFORT` | At container start | Optional `reasoning_effort` value; defaults to `none` for fast replies. Set it empty to omit the parameter for providers that reject it |
-| `AI_BASE_URL` | At container start | Optional OpenAI-compatible API base URL; defaults to `https://api.openai.com/v1` |
+| `AI_REASONING_EFFORT` | At container start | Optional reasoning effort (`reasoning.effort`); defaults to `none` for fast replies. Set it empty to omit the parameter for providers that reject it |
+| `AI_BASE_URL` | At container start | Optional OpenAI-compatible API base URL (Responses API); defaults to `https://api.openai.com/v1` |
+| `AI_DATABASE_PASSWORD` | At container start | Optional password for the read-only `receiptbox_ai` role; enables the Ask SQL tool when the application can create the role |
 | `APP_PORT` | At container start | Host loopback port used to reach the app server |
 | `NUXT_APP_BASE_URL` | At image build | Public path where the app is mounted; must start and end with `/` |
 | `NUXT_PUBLIC_API_BASE` | At image build | URL used by the browser for API requests; may be a path or full URL |

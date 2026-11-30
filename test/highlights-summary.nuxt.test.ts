@@ -62,14 +62,14 @@ describe('GET /api/highlights/summary', () => {
   })
 
   it('returns the provider summary and sends aggregates plus capped item names', async () => {
-    fetchMock.mockResolvedValue(reply(200, { choices: [{ message: { content: ' Milk rose $2. ' } }] }))
+    fetchMock.mockResolvedValue(reply(200, { output_text: ' Milk rose $2. ' }))
 
     expect(await summary(event())).toEqual({ enabled: true, summary: 'Milk rose $2.' })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('http://ai.invalid/v1/chat/completions')
+    expect(url).toBe('http://ai.invalid/v1/responses')
     const body = JSON.parse(init.body)
-    const payload = JSON.parse(body.messages[1].content)
+    const payload = JSON.parse(body.input)
     expect(payload.monthlyTotals).toEqual([{ month: '2025-10', total: 7 }, { month: '2025-11', total: 9 }])
     expect(payload.itemChanges).toEqual([
       { item: longItem.slice(0, 40), before: 4, after: 6, purchasesBefore: 1, purchasesAfter: 1 }
