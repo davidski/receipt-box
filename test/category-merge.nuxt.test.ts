@@ -280,19 +280,21 @@ it('fetches duplicate item suggestions only once the Duplicates tab is opened', 
   expect(duplicateFetches).toBe(0)
   expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(true)
   expect(items.find('form[data-testid="item-history-editor"]').exists()).toBe(false)
-  await vi.waitFor(() => expect(items.get('[data-tab="categorize"]').text()).toBe('Categorize 3'))
   // Saving a group refreshes categories but must not start the duplicate check nobody opened.
   await items.get('[data-testid="uncategorized-group"] select').setValue('Dairy')
   await items.findAll('[data-testid="uncategorized-group"] button').find(button => button.text() === 'Save 1')!.trigger('click')
   await vi.waitFor(() => expect(categorizeSaves).toBe(1))
   await flushPromises()
+  // The pane shows the counts; the tabs stay plain labels once data has loaded.
+  expect(items.get('[data-tab="categorize"]').text()).toBe('Categorize')
   expect(duplicateFetches).toBe(0)
 
   await items.get('[data-tab="duplicates"]').trigger('click')
   await vi.waitFor(() => expect(duplicateFetches).toBe(1))
   await vi.waitFor(() => expect(useRouter().currentRoute.value.query.tab).toBe('duplicates'))
   expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(false)
-  await vi.waitFor(() => expect(items.get('[data-tab="duplicates"]').text()).toBe('Duplicates 0'))
+  await flushPromises()
+  expect(items.get('[data-tab="duplicates"]').text()).toBe('Duplicates')
 
   await items.get('[data-tab="history"]').trigger('click')
   await vi.waitFor(() => expect(items.find('form[data-testid="item-history-editor"]').exists()).toBe(true))
