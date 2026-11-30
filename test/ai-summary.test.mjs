@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, beforeEach, describe, mock, test } from 'node:test'
-import { aiConfig, clearSummaryCache, itemChanges, spendingPayload, summarizeSpending } from '../server/utils/ai.ts'
+import { aiConfig, clearSummaryCache, itemChanges, spendingPayload, suggestItemCategory, summarizeSpending } from '../server/utils/ai.ts'
 import { buildMonthlySpend, monthlySpendRows, observations, parsePeriod, reportRows, reportingPeriod } from '../server/utils/highlight-spend.ts'
 
 const config = { key: 'sk-secret', model: 'm1', baseUrl: 'https://ai.test/v1' }
@@ -209,5 +209,26 @@ describe('summarizeSpending', () => {
     const fetchMock = stubFetch(async () => reply('recovered'))
     assert.equal(await summarizeSpending(config, payload), 'recovered')
     assert.equal(fetchMock.mock.callCount(), 1)
+  })
+})
+
+describe('suggestItemCategory', () => {
+  test('uses only provided examples and returns only a current category', async () => {
+    const fetchMock = stubFetch(async () => reply('Produce'))
+    const examples = [{ category: 'Produce', item: 'Apples' }, { category: 'Pantry', item: 'Rice' }]
+    assert.equal(await suggestItemCategory(config, 'Pear', examples, ['Produce', 'Pantry']), 'Produce')
+    assert.deepEqual(JSON.parse(JSON.parse(fetchMock.mock.calls[0].arguments[1].body).input), {
+      item: 'Pear', categories: ['Produce', 'Pantry'], examples
+    })
+
+    mock.restoreAll()
+    stubFetch(async () => reply('Meat'))
+    assert.equal(await suggestItemCategory(config, 'Pear', examples, ['Produce', 'Pantry']), null)
+  })
+
+  test('skips AI when no mapped examples exist', async () => {
+    const fetchMock = stubFetch(async () => reply('Produce'))
+    assert.equal(await suggestItemCategory(config, 'Pear', [], ['Produce']), null)
+    assert.equal(fetchMock.mock.callCount(), 0)
   })
 })

@@ -121,7 +121,7 @@ function receipt() {
     total: '4.99',
     entries: [{
       id: 'entry-1', item: 'Coffee', price: '4.99', size: '12', unit: 'oz',
-      saleItem: false, nonGrocery: false, notes: null
+      saleItem: false, nonGrocery: false, notes: null, category: 'Beverages'
     }]
   }
 }
@@ -139,6 +139,10 @@ let backfillCounts: { size: number, unit: number, either: number }
 let backfillUpdates: any[]
 let suggestions: Array<{ value: string, category?: string | null, size: string, unit: string, price: string }>
 let categories: string[]
+let suggestedCategory: string | null
+let categorySuggestionPromise: Promise<{ category: string | null }> | null
+let resolveCategorySuggestion: ((value: { category: string | null }) => void) | undefined
+let categorySuggestionCalls: number
 let entryBodies: Array<{ method: string, body: any }>
 let splitRequests: Array<{ method: string, body: any }>
 let splitResult: any
@@ -183,6 +187,10 @@ beforeEach(() => {
   backfillUpdates = []
   suggestions = []
   categories = ['Beverages']
+  suggestedCategory = null
+  categorySuggestionPromise = null
+  resolveCategorySuggestion = undefined
+  categorySuggestionCalls = 0
   entryBodies = []
   splitRequests = []
   splitResult = null
@@ -233,6 +241,10 @@ beforeEach(() => {
   })
   registerEndpoint('/api/suggestions', () => suggestions)
   registerEndpoint('/api/categories', () => categories)
+  registerEndpoint('/api/categories/suggest', {
+    method: 'POST',
+    handler: () => { categorySuggestionCalls++; return categorySuggestionPromise ?? { category: suggestedCategory } }
+  })
   registerEndpoint('/api/items/backfill', async (event: any) => {
     if (event.method === 'PATCH') {
       backfillUpdates.push(await readBody(event))
@@ -823,6 +835,63 @@ describe('receipt item entry interactions', () => {
     expect(entryBodies.at(-1)).toMatchObject({ method: 'POST', body: { category: 'Pantry' } })
     expect((wrapper.get('[data-line-category]').element as HTMLInputElement).value).toBe('Pantry')
     expect(categoryMenu.props('items')).toContain('Pantry')
+    wrapper.unmount()
+  })
+
+  it('opens details for an uncategorized item and lets the user apply an optional category suggestion', async () => {
+    suggestedCategory = 'Beverages'
+    matchingReceipt = null
+    const wrapper = await mountForm()
+    const itemMenu = wrapper.findAllComponents(UInputMenu)[1]!
+    await wrapper.get('[data-line-item]').setValue('Coffee')
+    itemMenu.vm.$emit('create', 'Coffee')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.get('[data-confirm-item]').trigger('click')
+    await flushPromises()
+
+    expect(categorySuggestionCalls).toBe(1)
+    expect(wrapper.find('[data-line-panel]').exists()).toBe(true)
+    expect(wrapper.get('[data-category-suggestion]').text()).toBe('Use Beverages')
+    await wrapper.get('[data-category-suggestion]').trigger('click')
+    expect((wrapper.get('[data-line-category]').element as HTMLInputElement).value).toBe('Beverages')
+
+    await wrapper.get('[data-line-price]').setValue('4.99')
+    await vi.advanceTimersByTimeAsync(600)
+    await flushPromises()
+    expect(entryBodies.at(-1)?.body.category).toBe('Beverages')
+    wrapper.unmount()
+  })
+
+  it('keeps a manual collapse while an AI category suggestion is pending', async () => {
+    categorySuggestionPromise = new Promise(resolve => { resolveCategorySuggestion = resolve })
+    const wrapper = await mountForm()
+    const itemMenu = wrapper.findAllComponents(UInputMenu)[1]!
+    await wrapper.get('[data-line-item]').setValue('Coffee')
+    itemMenu.vm.$emit('create', 'Coffee')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.get('[data-confirm-item]').trigger('click')
+    await wrapper.get('[data-line-details]').trigger('click')
+    resolveCategorySuggestion!({ category: 'Beverages' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-line-panel]').exists()).toBe(false)
+    expect(wrapper.get('[data-line-details]').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('discards an AI suggestion after the item changes', async () => {
+    categorySuggestionPromise = new Promise(resolve => { resolveCategorySuggestion = resolve })
+    const wrapper = await mountForm()
+    const itemMenu = wrapper.findAllComponents(UInputMenu)[1]!
+    await wrapper.get('[data-line-item]').setValue('Coffee')
+    itemMenu.vm.$emit('create', 'Coffee')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.get('[data-confirm-item]').trigger('click')
+    await wrapper.get('[data-line-item]').setValue('Tea')
+    resolveCategorySuggestion!({ category: 'Beverages' })
+    await flushPromises()
+
+    expect(wrapper.find('[data-category-suggestion]').exists()).toBe(false)
     wrapper.unmount()
   })
 

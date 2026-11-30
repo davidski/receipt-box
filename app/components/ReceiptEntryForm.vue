@@ -38,6 +38,8 @@ type ReceiptLine = {
   category: string | null
   categoryItem: string
   categoryChanged: boolean
+  categorySuggestion: string | null
+  categoryRequest: number
   expanded: boolean
   confirmingRemove: boolean
   itemMenuOpen: boolean
@@ -214,7 +216,7 @@ function initialPurchasedOn() {
 function blankLine(): ReceiptLine {
   return {
     key: nextKey++, item: '', price: '', size: '', unit: '', saleItem: false,
-    nonGrocery: false, notes: '', category: null, categoryItem: '', categoryChanged: false, expanded: false, confirmingRemove: false, itemMenuOpen: false,
+    nonGrocery: false, notes: '', category: null, categoryItem: '', categoryChanged: false, categorySuggestion: null, categoryRequest: 0, expanded: false, confirmingRemove: false, itemMenuOpen: false,
     pendingItemCreation: '', itemBeforeCreation: '', searchTerm: '', suggestions: [], request: 0, backfillKey: '', backfillChecking: false, backfillPrompted: false
   }
 }
@@ -239,7 +241,9 @@ function lineFromEntry(entry: EditableReceipt['entries'][number]): ReceiptLine {
     category: entry.category ?? null,
     categoryItem: entry.item,
     categoryChanged: false,
-    expanded: Boolean(entry.notes || entry.nonGrocery),
+    categorySuggestion: null,
+    categoryRequest: 0,
+    expanded: !entry.category || Boolean(entry.notes || entry.nonGrocery),
     confirmingRemove: false,
     itemMenuOpen: false,
     pendingItemCreation: '',
@@ -570,6 +574,17 @@ watch(() => JSON.stringify({
   lines: form.lines.map(line => ({ key: line.key, id: line.id, value: lineSnapshot(line) }))
 }), () => scheduleAutosave())
 
+watch(() => form.lines.map(line => [line.key, line.item] as const), (current, previous = []) => {
+  for (const [key, item] of current) {
+    if (previous.find(([previousKey]) => previousKey === key)?.[1] === item) continue
+    const line = form.lines.find(candidate => candidate.key === key)
+    if (line) {
+      line.categoryRequest++
+      line.categorySuggestion = null
+    }
+  }
+}, { flush: 'sync' })
+
 watch(() => form.location, (location, previousLocation) => {
   if (previousLocation.trim() || !location.trim() || enteredLines.value.length) return
   nextTick(() => document.querySelector<HTMLInputElement>('[data-line-item]')?.focus())
@@ -868,6 +883,8 @@ function chooseItem(line: ReceiptLine, suggestion: Suggestion) {
   if (!sameItem) line.categoryChanged = false
   const category = visibleLine ? visibleLine.category : sameItem ? line.category : suggestion.category ?? null
   setVisibleItemCategory(line.item, category)
+  line.expanded = !category || line.expanded
+  suggestCategory(line)
   if (!line.id || line.size === '') line.size = compactNumber(suggestion.size)
   if (!line.id || !line.unit.trim()) line.unit = suggestion.unit ?? ''
   line.itemMenuOpen = false
@@ -890,8 +907,10 @@ function confirmCreateItem(line: ReceiptLine) {
   line.category = null
   line.categoryItem = line.item
   line.categoryChanged = false
+  line.expanded = true
   line.pendingItemCreation = ''
   line.itemBeforeCreation = ''
+  suggestCategory(line)
   requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-line-price="${line.key}"]`)?.focus())
 }
 
@@ -918,10 +937,34 @@ function setVisibleItemCategory(item: string, category: string | null, changed =
 }
 
 function changeCategory(line: ReceiptLine, category: string | null) {
+  line.categoryRequest++
+  line.categorySuggestion = null
   setVisibleItemCategory(line.item, category, true)
   if (category && !categoryChoices.value.some(choice => categoryKey(choice) === categoryKey(category))) {
     categoryChoices.value = [...categoryChoices.value, category].sort((a, b) => a.localeCompare(b))
   }
+}
+
+async function suggestCategory(line: ReceiptLine) {
+  const item = line.item.trim()
+  const request = ++line.categoryRequest
+  line.categorySuggestion = null
+  if (!item || line.category || line.categoryChanged) return
+  try {
+    const result = await $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item } })
+    if (request !== line.categoryRequest || item !== line.item.trim() || line.category || line.categoryChanged) return
+    const category = result.category
+    if (category && categoryChoices.value.some(choice => categoryKey(choice) === categoryKey(category))) line.categorySuggestion = category
+  } catch {
+    // Suggestions are optional; the category field remains available.
+  }
+}
+
+function applyCategorySuggestion(line: ReceiptLine) {
+  const category = line.categorySuggestion
+  if (!category || line.category || line.categoryChanged || line.categoryItem !== line.item
+    || !categoryChoices.value.some(choice => categoryKey(choice) === categoryKey(category))) return
+  changeCategory(line, category)
 }
 
 async function loadCategories() {
@@ -1462,6 +1505,7 @@ async function deleteReceipt() {
             <div>
               <CategoryInput :data-line-category="line.key" :aria-describedby="`category-scope-${line.key}`" v-model="line.category" :items="categoryChoices" @change="changeCategory(line, $event)" @tab-next="focusLineNotes(line)" :ui="{ base: 'px-2.5 py-2' }" />
               <small :id="`category-scope-${line.key}`" class="category-scope-hint leading-[1.35] mt-[0.3125rem] block text-xs text-muted">Applies to all purchases of this item.</small>
+              <UButton v-if="line.categorySuggestion" type="button" :label="`Use ${line.categorySuggestion}`" icon="i-lucide-sparkles" color="primary" variant="soft" size="xs" class="mt-1.5" data-category-suggestion @click="applyCategorySuggestion(line)" />
             </div>
           </UFormField>
           <UFormField label="Notes" :name="`notes-${line.key}`" class="field relative grid min-w-0">

@@ -1,0 +1,28 @@
+import { createError, defineEventHandler, readBody } from 'h3'
+import { aiConfig, suggestItemCategory } from '../../utils/ai'
+import { db } from '../../utils/db'
+
+export default defineEventHandler(async (event) => {
+  const body = await readBody<{ item?: unknown }>(event)
+  const item = typeof body?.item === 'string' ? body.item.trim() : ''
+  if (!item || item.length > 200) throw createError({ statusCode: 400, statusMessage: 'A valid item name is required' })
+  const config = aiConfig()
+  if (!config) return { category: null }
+
+  const sql = db()
+  const [categoryRows, examples] = await Promise.all([
+    sql<{ name: string }[]>`SELECT name FROM grocery_categories ORDER BY lower(name), name`,
+    sql<{ category: string, item: string }[]>`
+    SELECT category, item FROM (
+      SELECT categories.name AS category, mappings.item,
+        row_number() OVER (PARTITION BY categories.id ORDER BY lower(mappings.item), mappings.item) AS rank
+      FROM grocery_item_categories mappings
+      INNER JOIN grocery_categories categories ON categories.id = mappings.category_id
+    ) assigned
+    WHERE rank <= 25
+    ORDER BY lower(category), category, lower(item), item
+    `
+  ])
+  const category = await suggestItemCategory(config, item, examples, categoryRows.map(row => row.name))
+  return { category }
+})

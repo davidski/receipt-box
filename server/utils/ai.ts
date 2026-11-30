@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import type { HighlightObservation, SpendChangePoint } from '../../shared/utils/highlight-reports.ts'
 import type { HighlightPeriod } from './highlight-spend.ts'
+import { categoryKey } from '../../shared/utils/category.ts'
 
 export type AiConfig = { key: string, model: string, baseUrl: string, reasoningEffort?: string | null }
 
@@ -171,6 +172,19 @@ export async function summarizeSpending(config: AiConfig, payload: SpendingPaylo
   }).finally(() => inflight.delete(id))
   inflight.set(id, promise)
   return promise
+}
+
+export async function suggestItemCategory(config: AiConfig, item: string, examples: { category: string, item: string }[], categories: string[]) {
+  if (!categories.length || !examples.length) return null
+  const text = await request(config, JSON.stringify({
+    model: config.model,
+    instructions: 'Choose the best matching category for the item. Use only the supplied categories and examples. Return only the exact category name, or NONE if there is no clear match.',
+    input: JSON.stringify({ item, categories, examples }),
+    // Reasoning tokens count against this cap; too low leaves no room for the answer.
+    max_output_tokens: 1000,
+    ...reasoningParam(config)
+  }))
+  return categories.find(category => categoryKey(category) === categoryKey(text ?? '')) ?? null
 }
 
 // ---- Ask: streamed tool-calling chat over the Responses API ----
