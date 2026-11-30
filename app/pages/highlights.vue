@@ -421,8 +421,8 @@ function unitCurrency(value: number) {
             <p class="mt-[0.3125rem] max-w-170 text-xs text-muted">Weighted regular-price changes for matching items. Each month-to-month comparison needs at least three matched items.</p>
           </div>
         </div>
-        <ul v-if="data.categoryPriceChanges.length" class="m-0 grid list-none gap-0 p-0">
-          <li v-for="entry in data.categoryPriceChanges.slice(0, 5)" :key="entry.category" class="grid grid-cols-[minmax(8.125rem,1fr)_minmax(13.75rem,2fr)_auto] items-center gap-3.5 border-t border-line py-[0.6875rem] max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-2.5 max-sm:gap-y-[0.3125rem]">
+        <ul v-if="data.categoryPriceChanges.length" class="m-0 grid list-none grid-cols-[minmax(8.125rem,1fr)_minmax(13.75rem,2fr)_auto] gap-x-3.5 gap-y-0 p-0 max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:gap-x-2.5">
+          <li v-for="entry in data.categoryPriceChanges.slice(0, 5)" :key="entry.category" class="col-span-full grid grid-cols-subgrid items-center border-t border-line py-[0.6875rem] max-sm:gap-y-[0.3125rem]">
             <strong>{{ entry.category }}</strong>
             <span class="text-xs text-(--muted) max-sm:col-start-1">{{ monthLabel(entry.startMonth) }}–{{ monthLabel(entry.endMonth) }} · {{ entry.matchedItems }} matched items</span>
             <PriceChange class="max-sm:col-start-2 max-sm:row-span-2 max-sm:row-start-1" :value="entry.change" unit="percent" :digits="1" />
