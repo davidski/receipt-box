@@ -13,7 +13,7 @@ const many = n => Array.from({ length: n }, (_, i) => ({ i }))
 describe('askToolDefs', () => {
   test('are strict function tools with every property required', () => {
     const defs = askToolDefs(false)
-    assert.deepEqual(defs.map(def => def.name), ['search_items', 'price_history', 'price_anomalies', 'store_price_gaps', 'spending_changes'])
+    assert.deepEqual(defs.map(def => def.name), ['search_items', 'price_history', 'price_anomalies', 'store_price_gaps', 'spending_changes', 'spending_comparison'])
     for (const def of defs) {
       assert.equal(def.type, 'function')
       assert.equal(def.strict, true)
@@ -42,6 +42,11 @@ describe('runAskTool dispatch and validation', () => {
     await assert.rejects(runAskTool(sql, undefined, 'price_anomalies', { start: null, end: 5 }), /end must be/)
     await assert.rejects(runAskTool(sql, undefined, 'price_anomalies', { start: null, end: null, threshold_pct: -1 }), /threshold_pct must be a non-negative/)
     await assert.rejects(runAskTool(sql, undefined, 'store_price_gaps', { start: null, end: null, min_purchases: 'x' }), /min_purchases/)
+    await assert.rejects(runAskTool(sql, undefined, 'search_items', { query: null, queries: null }), /provide either/)
+    await assert.rejects(runAskTool(sql, undefined, 'search_items', { query: 'x', queries: ['y'] }), /provide either/)
+    await assert.rejects(runAskTool(sql, undefined, 'search_items', { queries: [] }), /1 to 10/)
+    await assert.rejects(runAskTool(sql, undefined, 'search_items', { queries: Array(11).fill('x') }), /1 to 10/)
+    await assert.rejects(runAskTool(sql, undefined, 'search_items', { queries: ['x', '  '] }), /queries\[1\]/)
     assert.equal(calls.length, 0)
   })
 })
@@ -61,6 +66,25 @@ describe('tools with a fake client', () => {
     const result = await runAskTool(sql, undefined, 'search_items', { query: 'x' })
     assert.equal(result.truncated, false)
     assert.deepEqual([result.rows[0].price, result.rows[0].costPerUnit], [null, null])
+  })
+  test('search_items batches independent queries, tags results and caps the combined rows', async () => {
+    const { sql, calls } = fakeSql(call => [{ value: `Item ${call}`, price: '2.50', costPerUnit: null }])
+    const result = await runAskTool(sql, undefined, 'search_items', { queries: [' eggs ', 'milk'] })
+    assert.deepEqual(calls.map(call => call.values[0]), ['eggs', 'milk'])
+    assert.deepEqual(result.rows, [
+      { query: 'eggs', value: 'Item 1', price: 2.5, costPerUnit: null },
+      { query: 'milk', value: 'Item 2', price: 2.5, costPerUnit: null }
+    ])
+    assert.equal(result.truncated, false)
+    assert.deepEqual(result.items, ['Item 1', 'Item 2'])
+  })
+  test('search_items accepts the 10-query limit and caps combined results at 200', async () => {
+    const { sql, calls } = fakeSql(() => many(21).map(({ i }) => ({ value: `Item ${i}`, price: null, costPerUnit: null })))
+    const result = await runAskTool(sql, undefined, 'search_items', { queries: Array.from({ length: 10 }, (_, i) => `q${i}`) })
+    assert.equal(calls.length, 10)
+    assert.equal(result.rows.length, 200)
+    assert.equal(result.truncated, true)
+    assert.deepEqual([...new Set(result.rows.map(row => row.query))], Array.from({ length: 10 }, (_, i) => `q${i}`))
   })
   test('price_history makes the end date inclusive and rounds unit prices', async () => {
     const { sql, calls } = fakeSql([
@@ -104,6 +128,35 @@ describe('tools with a fake client', () => {
     assert.deepEqual(result.rows[0].monthlyTotals, [{ month: '2026-01', total: 10 }, { month: '2026-02', total: 30 }])
     assert.deepEqual(result.rows[0].itemChanges.map(change => change.item), ['Eggs'])
     assert.equal(calls.length, 2)
+  })
+  test('spending_comparison returns the largest item deltas for the named months', async () => {
+    const { sql, calls } = fakeSql([
+      { item: 'Eggs', month: '2026-03', total: '12.50', purchases: 2 },
+      { item: 'Eggs', month: '2026-04', total: '4.25', purchases: 1 },
+      { item: 'Milk', month: '2026-03', total: '3.00', purchases: 1 },
+      { item: 'Bread', month: '2026-04', total: '5.00', purchases: 1 }
+    ])
+    const result = await runAskTool(sql, undefined, 'spending_comparison', { from_month: '2026-03', to_month: '2026-04' })
+    assert.deepEqual(result.rows, [
+      { item: 'Eggs', before: 12.5, after: 4.25, purchasesBefore: 2, purchasesAfter: 1, change: -8.25 },
+      { item: 'Bread', before: 0, after: 5, purchasesBefore: 0, purchasesAfter: 1, change: 5 },
+      { item: 'Milk', before: 3, after: 0, purchasesBefore: 1, purchasesAfter: 0, change: -3 }
+    ])
+    assert.deepEqual(calls[0].values, ['2026-03-01', '2026-03-01', '2026-04-01', '2026-04-01'])
+    assert.match(calls[0].text, /NOT non_grocery/)
+    assert.match(calls[0].text, /GROUP BY lower\(item\)/)
+  })
+  test('spending_comparison caps changed items at 200', async () => {
+    const rows = many(201).map(({ i }) => ({ item: `Item ${i}`, month: '2026-03', total: '1', purchases: 1 }))
+    const result = await runAskTool(fakeSql(rows).sql, undefined, 'spending_comparison', { from_month: '2026-03', to_month: '2026-04' })
+    assert.equal(result.rows.length, 200)
+    assert.equal(result.truncated, true)
+  })
+  test('spending_comparison rejects invalid or reversed months before querying', async () => {
+    const { sql, calls } = fakeSql()
+    await assert.rejects(runAskTool(sql, undefined, 'spending_comparison', { from_month: '2026-13', to_month: '2027-01' }), /from_month must be YYYY-MM/)
+    await assert.rejects(runAskTool(sql, undefined, 'spending_comparison', { from_month: '2026-04', to_month: '2026-03' }), /to_month must be after from_month/)
+    assert.equal(calls.length, 0)
   })
 })
 

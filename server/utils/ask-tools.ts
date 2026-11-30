@@ -10,6 +10,7 @@ export type ToolResult = { rows: unknown[], truncated: boolean, items?: string[]
 type Args = Record<string, unknown>
 
 const rowCap = 200
+const searchQueryCap = 10
 const cap = (rows: unknown[]): ToolResult => ({ rows: rows.slice(0, rowCap), truncated: rows.length > rowCap })
 const dateParam = { type: ['string', 'null'], description: 'YYYY-MM-DD, inclusive; null for no bound' }
 
@@ -23,6 +24,12 @@ function number(args: Args, key: string, fallback: number) {
   const value = args[key]
   if (value === null || value === undefined) return fallback
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`${key} must be a non-negative number`)
+  return value
+}
+
+function month(args: Args, key: string) {
+  const value = text(args, key)
+  if (!/^(?!0000)\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new Error(key + ' must be YYYY-MM')
   return value
 }
 
@@ -48,11 +55,25 @@ const tools: Record<string, {
   run: (sql: Sql, args: Args) => Promise<ToolResult>
 }> = {
   search_items: {
-    description: 'Find purchased items whose name contains the query, with the latest store, size, unit, price and category. Use it to get exact item names.',
-    parameters: { query: { type: 'string' } },
+    description: 'Find purchased items whose names contain query or each query in queries, with the latest store, size, unit, price and category. Batch up to 10 independent searches in queries. Use it to get exact item names.',
+    parameters: {
+      query: { type: ['string', 'null'], description: 'One search; use queries instead for independent searches' },
+      queries: { type: ['array', 'null'], items: { type: 'string' }, description: '1 to 10 independent searches; use query for one search' }
+    },
     async run(sql, args) {
-      const rows = await itemSuggestions(sql, text(args, 'query'), rowCap + 1)
-      return cap(rows.map(row => ({ ...row, price: cents(row.price), costPerUnit: unitPrice(row.costPerUnit) })))
+      const hasQuery = (args.query !== null && args.query !== undefined) || (args.query === undefined && args.queries === undefined)
+      const hasQueries = args.queries !== null && args.queries !== undefined
+      if (hasQuery === hasQueries) throw new Error('provide either query or queries')
+      if (hasQuery) {
+        const rows = await itemSuggestions(sql, text(args, 'query'), rowCap + 1)
+        return cap(rows.map(row => ({ ...row, price: cents(row.price), costPerUnit: unitPrice(row.costPerUnit) })))
+      }
+      if (!Array.isArray(args.queries) || !args.queries.length || args.queries.length > searchQueryCap) throw new Error(`queries must contain 1 to ${searchQueryCap} searches`)
+      const queries = args.queries.map((query, index) => text({ [`queries[${index}]`]: query }, `queries[${index}]`))
+      const allocations = queries.map((query, index) => ({ query, limit: Math.floor(rowCap / queries.length) + (index < rowCap % queries.length ? 1 : 0) }))
+      const results = await Promise.all(allocations.map(async allocation => ({ ...allocation, rows: await itemSuggestions(sql, allocation.query, allocation.limit + 1) })))
+      const rows = results.flatMap(({ query, limit, rows }) => rows.slice(0, limit).map(row => ({ query, ...row, price: cents(row.price), costPerUnit: unitPrice(row.costPerUnit) })))
+      return { rows, truncated: results.some(result => result.rows.length > result.limit) }
     }
   },
   price_history: {
@@ -157,6 +178,47 @@ const tools: Record<string, {
       const payload = spendingPayload(period, buildMonthlySpend(spendRows, period.startDate, period.endDate), spendChanges(items))
       payload.itemChanges = itemChanges(items, payload.recentChanges)
       return { rows: [payload], truncated: false }
+    }
+  },
+  spending_comparison: {
+    description: 'Compare grocery spending for two specific months and list the largest item-level changes. Use for questions about why spending changed between named months. Months use YYYY-MM.',
+    parameters: { from_month: { type: 'string' }, to_month: { type: 'string' } },
+    async run(sql, args) {
+      const fromMonth = month(args, 'from_month')
+      const toMonth = month(args, 'to_month')
+      if (fromMonth >= toMonth) throw new Error('to_month must be after from_month')
+      const rows = await sql<{ item: string, month: string, total: string, purchases: number }[]>`
+        SELECT max(item) AS item, to_char(date_trunc('month', purchased_on), 'YYYY-MM') AS month,
+          sum(price)::text AS total, count(*)::int AS purchases
+        FROM grocery_entry_details
+        WHERE NOT non_grocery
+          AND (
+            (purchased_on >= ${fromMonth + '-01'}::date AND purchased_on < (${fromMonth + '-01'}::date + interval '1 month'))
+            OR (purchased_on >= ${toMonth + '-01'}::date AND purchased_on < (${toMonth + '-01'}::date + interval '1 month'))
+          )
+        GROUP BY lower(item), date_trunc('month', purchased_on)
+        ORDER BY item, month
+      `
+      const items = new Map<string, { item: string, before: number, after: number, purchasesBefore: number, purchasesAfter: number }>()
+      for (const row of rows) {
+        const key = row.item.toLowerCase()
+        const entry = items.get(key) ?? { item: row.item, before: 0, after: 0, purchasesBefore: 0, purchasesAfter: 0 }
+        if (row.month === fromMonth) {
+          entry.before = Number(row.total)
+          entry.purchasesBefore = row.purchases
+        } else if (row.month === toMonth) {
+          entry.after = Number(row.total)
+          entry.purchasesAfter = row.purchases
+        }
+        items.set(key, entry)
+      }
+      const changes = [...items.values()].map(entry => {
+        const before = cents(entry.before)!
+        const after = cents(entry.after)!
+        return { ...entry, before, after, change: cents(after - before)! }
+      })
+        .filter(entry => entry.change !== 0).sort((a, b) => Math.abs(b.change) - Math.abs(a.change) || a.item.localeCompare(b.item))
+      return { rows: changes.slice(0, rowCap), truncated: changes.length > rowCap }
     }
   }
 }

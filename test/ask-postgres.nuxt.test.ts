@@ -27,7 +27,7 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
 
   const tool = (name: string, args: Record<string, unknown> = {}) => ask.runAskTool(sql as any, ai as any, name, args)
   const connectAi = (pass = password) => postgres(...aiDatabase.aiConnection(databaseUrl, undefined, pass))
-  const purchase = async (item: string, store: string, date: string, price: number, size: number | null, unit: string | null, sale = false) => {
+  const purchase = async (item: string, store: string, date: string, price: number, size: number | null, unit: string | null, sale = false, nonGrocery = false) => {
     await sql`INSERT INTO grocery_stores (name) VALUES (${store}) ON CONFLICT DO NOTHING`
     const [receipt] = await sql<{ id: string }[]>`
       INSERT INTO grocery_receipts (purchased_on, store_id)
@@ -35,8 +35,8 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
       ON CONFLICT (purchased_on, store_id) DO UPDATE SET updated_at = now() RETURNING id::text
     `
     await sql`
-      INSERT INTO grocery_entries (receipt_id, position, item, size, unit, price, sale_item)
-      VALUES (${receipt!.id}, (SELECT count(*) + 1 FROM grocery_entries WHERE receipt_id = ${receipt!.id}), ${item}, ${size}, ${unit}, ${price}, ${sale})
+      INSERT INTO grocery_entries (receipt_id, position, item, size, unit, price, sale_item, non_grocery)
+      VALUES (${receipt!.id}, (SELECT count(*) + 1 FROM grocery_entries WHERE receipt_id = ${receipt!.id}), ${item}, ${size}, ${unit}, ${price}, ${sale}, ${nonGrocery})
     `
   }
   const dropRole = async () => {
@@ -334,6 +334,29 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
       const [payload] = (await tool('spending_changes', { period: 'all' })).rows as any[]
       expect(payload.monthlyTotals).toEqual([{ month: '2026-01', total: 10 }, { month: '2026-02', total: 30 }])
       expect(payload.itemChanges).toHaveLength(1)
+    })
+
+    it('compares item spending for two named months', async () => {
+      await purchase('Eggs', 'Store A', '2026-03-05', 12.5, 12, 'ea')
+      await purchase('Eggs', 'Store A', '2026-04-05', 4.25, 12, 'ea')
+      await purchase('eggs', 'Store A', '2026-03-10', 2, 12, 'ea')
+      await purchase('Eggs', 'Store A', '2026-03-12', 100, 12, 'ea', false, true)
+      await purchase('Milk', 'Store A', '2026-03-05', 3, 1, 'L')
+      await purchase('Bread', 'Store A', '2026-04-05', 5, 1, 'ea')
+      await purchase('Boundary item', 'Store A', '2026-02-28', 100, 1, 'ea')
+      await purchase('Boundary item', 'Store A', '2026-03-01', 2, 1, 'ea')
+      await purchase('Boundary item', 'Store A', '2026-04-30', 5, 1, 'ea')
+      await purchase('Boundary item', 'Store A', '2026-05-01', 200, 1, 'ea')
+      await purchase('Same total', 'Store A', '2026-03-05', 7, 1, 'ea')
+      await purchase('Same total', 'Store A', '2026-04-05', 7, 1, 'ea')
+      const result = await tool('spending_comparison', { from_month: '2026-03', to_month: '2026-04' })
+      expect(result.rows.map(row => ({ ...row, item: row.item.toLowerCase() }))).toMatchObject([
+        { item: 'eggs', before: 14.5, after: 4.25, purchasesBefore: 2, purchasesAfter: 1, change: -10.25 },
+        { item: 'bread', before: 0, after: 5, change: 5 },
+        { item: 'boundary item', before: 2, after: 5, purchasesBefore: 1, purchasesAfter: 1, change: 3 },
+        { item: 'milk', before: 3, after: 0, change: -3 }
+      ])
+      expect(result.truncated).toBe(false)
     })
   })
 
