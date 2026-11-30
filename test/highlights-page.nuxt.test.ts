@@ -120,6 +120,7 @@ describe('Highlights page', () => {
 
     expect(wrapper.find('[data-index-hero]').exists()).toBe(false)
     expect(wrapper.find('[data-index-month]').exists()).toBe(false)
+    expect(wrapper.find('[data-index-readout]').exists()).toBe(false)
     expect(wrapper.text()).toContain('At least three matched regular items')
     expect(wrapper.findAll('p').find(node => node.text().startsWith('You spent'))!.text()).toContain('$0')
   })
@@ -275,13 +276,16 @@ describe('Highlights page', () => {
       const marks = indexMarks(wrapper)
       // The August gap has no value, so it draws no point and gets no Tab stop.
       expect(marks).toHaveLength(3)
-      expect(readout(wrapper).exists()).toBe(false)
+      expect(readout(wrapper).text()).toBe('')
       expect(marks.map(mark => mark.attributes('tabindex'))).toEqual(['0', '0', '0'])
-      expect(marks[0]!.attributes('aria-label')).toBe('July 2026: index 100.0, 3 matched items')
+      // July is the base month, so it reads "Base month" even though this fixture gives it a count of 3.
+      expect(marks[0]!.attributes('aria-label')).toBe('July 2026: index 100.0, Base month')
 
       await marks[0]!.trigger('pointerenter')
       expect(readout(wrapper).text()).toContain('100.0')
       expect(readout(wrapper).text()).toContain('July 2026')
+      expect(readout(wrapper).text()).toContain('Base month')
+      expect(readout(wrapper).text()).not.toContain('matched')
 
       await marks[1]!.trigger('focus')
       expect(readout(wrapper).text()).toContain('103.2')
@@ -297,25 +301,93 @@ describe('Highlights page', () => {
       expect(readout(wrapper).text()).toContain('September 2026')
     })
 
+    it('reads the base month as "Base month" in the readout and aria-label, and keeps counts for later months', async () => {
+      // Real data gives the base month matchedItems: 0 (there is no earlier month to match), so use that shape here.
+      reply = () => ({
+        ...highlights(months),
+        priceIndex: [
+          { month: '2026-07-01', value: 100, matchedItems: 0 },
+          { month: '2026-08-01', value: 101.5, matchedItems: 1 },
+          { month: '2026-09-01', value: 103.2, matchedItems: 4 }
+        ]
+      })
+      const wrapper = await mountPage()
+      const marks = indexMarks(wrapper)
+      expect(marks.map(mark => mark.attributes('aria-label'))).toEqual([
+        'July 2026: index 100.0, Base month',
+        'August 2026: index 101.5, 1 matched item',
+        'September 2026: index 103.2, 4 matched items'
+      ])
+
+      await marks[0]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('Base month')
+      expect(readout(wrapper).text()).not.toContain('0 matched')
+
+      await marks[1]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('1 matched item')
+      expect(readout(wrapper).text()).not.toContain('Base month')
+
+      await marks[2]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('4 matched items')
+    })
+
     it('dismisses the index readout with Escape, ignores other keys, and clears it when the period changes', async () => {
       withCharts()
       const wrapper = await mountPage()
       await indexMarks(wrapper)[0]!.trigger('click')
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(false)
+      expect(readout(wrapper).text()).toBe('')
 
       await indexMarks(wrapper)[0]!.trigger('click')
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
       await wrapper.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'all')
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(false)
+      // The reload shows the loading state, which removes the chart; check the readout once the chart is back.
+      await vi.waitFor(() => expect(readout(wrapper).exists()).toBe(true))
+      expect(readout(wrapper).text()).toBe('')
+    })
+
+    it('reserves the readout row before any selection, so choosing a point never changes the layout', async () => {
+      withCharts()
+      const wrapper = await mountPage()
+      const row = readout(wrapper)
+      expect(row.exists()).toBe(true)
+      expect(row.attributes('aria-live')).toBe('polite')
+      expect(row.classes()).toContain('min-h-[5.25rem]')
+      expect(row.classes()).toContain('border-transparent')
+
+      await indexMarks(wrapper)[0]!.trigger('pointerenter')
+      // Same element, same reserved height: only its content and border colour change.
+      expect(readout(wrapper).element).toBe(row.element)
+      expect(row.text()).toContain('100.0')
+      expect(row.classes()).toContain('border-line')
+      expect(row.classes()).not.toContain('border-transparent')
+    })
+
+    it('highlights the selected index point, and returns every point to its plain size when the selection clears', async () => {
+      withCharts()
+      const wrapper = await mountPage()
+      const marks = indexMarks(wrapper)
+      // Each point is a 32px hit circle plus the visible dot; the dot's radius is its size.
+      const radii = () => marks.map(mark => mark.findAll('circle')[1]!.attributes('r'))
+      expect(radii()).toEqual(['6', '6', '6'])
+
+      await marks[0]!.trigger('pointerenter')
+      expect(radii()).toEqual(['8', '6', '6'])
+
+      await marks[2]!.trigger('focus')
+      expect(radii()).toEqual(['6', '6', '8'])
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(radii()).toEqual(['6', '6', '6'])
     })
 
     it('selects a spend month on hover and focus, and Escape returns to the latest month', async () => {
