@@ -1,5 +1,6 @@
 import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
+import { clearNuxtData } from '#app'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppHeader from '../app/components/AppHeader.vue'
 
@@ -96,5 +97,32 @@ describe('App header build label', () => {
     const build = await versionLinkFor(version)
     expect(build.text()).toBe(version)
     expect(build.attributes('aria-label')).toBe(`Version ${version}, view source on GitHub`)
+  })
+})
+
+describe('App header Ask entry', () => {
+  it.each([
+    ['enabled', () => ({ enabled: true, sql: false }), true],
+    ['disabled', () => ({ enabled: false, sql: false }), false],
+    ['unavailable', () => { throw createError({ statusCode: 401 }) }, false]
+  ])('shows Ask only when GET /api/ask is %s', async (_name, reply, shown) => {
+    registerEndpoint('/api/ask', reply)
+    clearNuxtData('ask-config')
+    const nav = await navAt('/')
+    await vi.waitFor(() => expect(nav.findAll('a').some(a => a.text() === 'Ask')).toBe(shown))
+    if (shown) {
+      const ask = nav.findAll('a').find(a => a.text() === 'Ask')!
+      expect(ask.attributes('href')).toBe('/ask')
+      expect(nav.findAll('a').map(a => a.text())).toEqual(['Receipts', 'Highlights', 'Ask', 'Recipes', 'Manage'])
+    } else {
+      expect(nav.findAll('a').map(a => a.text())).toEqual(['Receipts', 'Highlights', 'Recipes', 'Manage'])
+    }
+  })
+
+  it('marks Ask active on /ask', async () => {
+    registerEndpoint('/api/ask', () => ({ enabled: true, sql: false }))
+    clearNuxtData('ask-config')
+    const nav = await navAt('/ask')
+    await vi.waitFor(() => expect(nav.findAll('a').find(a => a.text() === 'Ask')?.attributes('aria-current')).toBe('page'))
   })
 })
