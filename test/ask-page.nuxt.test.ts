@@ -52,8 +52,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function mountAsk() {
-  const wrapper = await mountSuspended(AskPage)
+async function mountAsk(attachTo?: HTMLElement) {
+  const wrapper = await mountSuspended(AskPage, { attachTo })
   mounted.push(wrapper)
   await flushPromises()
   await vi.waitFor(() => expect(wrapper.text()).not.toBe(''))
@@ -87,16 +87,36 @@ describe('Ask page availability', () => {
 })
 
 describe('Ask page chat', () => {
+  it('leaves focus alone when the composer mounts and accepts typing after focus', async () => {
+    const wrapper = await mountAsk(document.body)
+    const textarea = wrapper.get('textarea')
+    expect(textarea.attributes('aria-label')).toBe('Ask about your receipts')
+    expect(document.activeElement).not.toBe(textarea.element)
+
+    textarea.element.focus()
+    await textarea.setValue('What changed?')
+    expect(document.activeElement).toBe(textarea.element)
+    expect(textarea.element.value).toBe('What changed?')
+    expect(posts).toHaveLength(0)
+  })
+
   it('shows starter prompts and sends one as the first question', async () => {
     respond = () => sse(['text', { delta: 'Eggs rose.' }], ['done', {}])
     const wrapper = await mountAsk()
     const starters = wrapper.findAll('button').map(button => button.text())
-    expect(starters).toEqual(expect.arrayContaining(['Price anomalies this year', 'Where am I overpaying vs other stores?', 'Why did spending go up last month?']))
+    expect(starters.filter(Boolean)).toEqual([
+      'Which groceries cost unusually more this year?',
+      'Where am I overpaying compared with other stores?',
+      'Why did my spending change last month?',
+      'How have egg prices changed?',
+      'How much did I spend each month this year?',
+      'Which items did I spend the most on this month?'
+    ])
 
-    await wrapper.findAll('button').find(button => button.text() === 'Price anomalies this year')!.trigger('click')
+    await wrapper.findAll('button').find(button => button.text() === 'How have egg prices changed?')!.trigger('click')
     await vi.waitFor(() => expect(wrapper.text()).toContain('Eggs rose.'))
     expect(posts).toHaveLength(1)
-    expect(posts[0]!.body).toEqual({ messages: [{ role: 'user', content: 'Price anomalies this year' }] })
+    expect(posts[0]!.body).toEqual({ messages: [{ role: 'user', content: 'How have egg prices changed?' }] })
     expect(wrapper.text()).not.toContain('Ask about your receipts and prices.')
   })
 
@@ -254,7 +274,7 @@ describe('Ask page chat', () => {
     expect(second.text()).toContain('Remember me')
     expect(second.text()).toContain('Stored reply.')
     await second.findAll('button').find(button => button.text() === 'New chat')!.trigger('click')
-    await vi.waitFor(() => expect(second.text()).toContain('Price anomalies this year'))
+    await vi.waitFor(() => expect(second.text()).toContain('Which groceries cost unusually more this year?'))
     expect(JSON.parse(store.get('receipt-box:ask')!)).toEqual([])
     expect(second.text()).not.toContain('Remember me')
   })
@@ -271,7 +291,7 @@ describe('Ask page chat', () => {
 
     vi.stubGlobal('sessionStorage', { getItem: () => '{"not":"an array"}', setItem: () => {} })
     const corrupt = await mountAsk()
-    expect(corrupt.text()).toContain('Price anomalies this year')
+    expect(corrupt.text()).toContain('Which groceries cost unusually more this year?')
   })
 
   it('ignores blank submissions', async () => {
