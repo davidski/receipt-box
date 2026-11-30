@@ -1,0 +1,307 @@
+import postgres from 'postgres'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+
+// Skipped locally without TEST_DATABASE_URL, but a missing URL fails on GitHub Actions so CI cannot silently skip.
+const adminUrl = process.env.TEST_DATABASE_URL
+if (!adminUrl && process.env.GITHUB_ACTIONS) throw new Error('TEST_DATABASE_URL is required on CI')
+if (!adminUrl) console.warn('Skipping the Postgres tests: TEST_DATABASE_URL is not set')
+
+const password = `pa'ss\\w"ord ${process.pid}`
+const limitedRole = `receiptbox_noroles_${process.pid}`
+
+describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgres', () => {
+  const databaseName = `receipt_box_ask_${process.pid}_${Date.now()}`
+  let admin: postgres.Sql
+  let sql: postgres.Sql
+  let ai: postgres.Sql
+  let databaseUrl: string
+  let migrate: () => Promise<void>
+  let ask: typeof import('../server/utils/ask-tools')
+  let aiDatabase: typeof import('../server/utils/ai-database')
+  let resetDatabase: (sql: any) => Promise<void>
+
+  const tool = (name: string, args: Record<string, unknown> = {}) => ask.runAskTool(sql as any, ai as any, name, args)
+  const connectAi = (pass = password) => postgres(...aiDatabase.aiConnection(databaseUrl, undefined, pass))
+  const purchase = async (item: string, store: string, date: string, price: number, size: number | null, unit: string | null, sale = false) => {
+    await sql`INSERT INTO grocery_stores (name) VALUES (${store}) ON CONFLICT DO NOTHING`
+    const [receipt] = await sql<{ id: string }[]>`
+      INSERT INTO grocery_receipts (purchased_on, store_id)
+      VALUES (${date}, (SELECT id FROM grocery_stores WHERE name = ${store}))
+      ON CONFLICT (purchased_on, store_id) DO UPDATE SET updated_at = now() RETURNING id::text
+    `
+    await sql`
+      INSERT INTO grocery_entries (receipt_id, position, item, size, unit, price, sale_item)
+      VALUES (${receipt!.id}, (SELECT count(*) + 1 FROM grocery_entries WHERE receipt_id = ${receipt!.id}), ${item}, ${size}, ${unit}, ${price}, ${sale})
+    `
+  }
+  const dropRole = async () => {
+    await admin.unsafe(`DROP ROLE IF EXISTS receiptbox_ai`)
+    await admin.unsafe(`DROP ROLE IF EXISTS receiptbox_ai_away`)
+    await admin.unsafe(`DROP ROLE IF EXISTS ${limitedRole}`)
+  }
+
+  beforeAll(async () => {
+    const url = new URL(adminUrl!)
+    admin = postgres(adminUrl!, { max: 1 })
+    await dropRole()
+    await admin.unsafe(`CREATE DATABASE ${databaseName}`)
+    url.pathname = `/${databaseName}`
+    databaseUrl = url.href
+    process.env.DATABASE_URL = databaseUrl
+    process.env.AI_DATABASE_PASSWORD = password
+    vi.stubGlobal('useRuntimeConfig', () => ({}))
+    const h3 = await import('h3')
+    vi.stubGlobal('createError', h3.createError)
+    const dbModule = await import('../server/utils/db')
+    migrate = dbModule.migrate
+    await migrate()
+    sql = dbModule.db()
+    ask = await import('../server/utils/ask-tools')
+    aiDatabase = await import('../server/utils/ai-database')
+    ;({ resetDatabase } = await import('../server/utils/database-reset'))
+    ai = connectAi()
+  })
+
+  afterAll(async () => {
+    delete process.env.AI_DATABASE_PASSWORD
+    await ai?.end()
+    await sql?.end()
+    await admin?.unsafe(`DROP DATABASE IF EXISTS ${databaseName} WITH (FORCE)`)
+    await dropRole()
+    await admin?.end()
+  })
+
+  beforeEach(async () => {
+    await resetDatabase(sql)
+  })
+
+  describe('role setup in migrate()', () => {
+    it('creates the role, marks SQL ready, and grants select on exactly the three views', async () => {
+      expect(aiDatabase.aiSqlReady()).toBe(true)
+      const [role] = await admin`SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit FROM pg_roles WHERE rolname = 'receiptbox_ai'`
+      expect(role).toMatchObject({ rolcanlogin: true, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolinherit: false })
+      const grants = await sql<{ table: string, privilege: string }[]>`
+        SELECT table_name AS "table", privilege_type AS privilege FROM information_schema.role_table_grants
+        WHERE grantee = 'receiptbox_ai' AND table_schema = 'public' ORDER BY table_name
+      `
+      expect(grants).toEqual([
+        { table: 'grocery_categories', privilege: 'SELECT' },
+        { table: 'grocery_entry_details', privilege: 'SELECT' },
+        { table: 'grocery_receipt_details', privilege: 'SELECT' }
+      ])
+    })
+
+    it('is idempotent and re-grants after the views are recreated', async () => {
+      await migrate()
+      await migrate()
+      expect(await ai`SELECT 1 AS ok`).toEqual([{ ok: 1 }])
+      await sql`REVOKE ALL ON grocery_entry_details FROM receiptbox_ai`
+      await migrate()
+      expect(await ai`SELECT count(*)::int AS n FROM grocery_entry_details`).toEqual([{ n: 0 }])
+    })
+
+    it('applies a changed password, including quotes and backslashes', async () => {
+      const next = `n'ew\\pass''${Date.now()}`
+      process.env.AI_DATABASE_PASSWORD = next
+      try {
+        await migrate()
+        const fresh = connectAi(next)
+        expect(await fresh`SELECT 1 AS ok`).toEqual([{ ok: 1 }])
+        await fresh.end()
+        await expect(connectAi(password)`SELECT 1`).rejects.toThrow(/password authentication failed/)
+      } finally {
+        process.env.AI_DATABASE_PASSWORD = password
+        await migrate()
+      }
+      expect(await ai`SELECT 1 AS ok`).toEqual([{ ok: 1 }])
+    })
+
+    it('leaves SQL disabled when no password is configured', async () => {
+      delete process.env.AI_DATABASE_PASSWORD
+      try {
+        await migrate()
+        expect(aiDatabase.aiSqlReady()).toBe(false)
+      } finally {
+        process.env.AI_DATABASE_PASSWORD = password
+        await migrate()
+      }
+      expect(aiDatabase.aiSqlReady()).toBe(true)
+    })
+
+    it('without CREATEROLE: uses an existing role silently, otherwise warns once and returns false', async () => {
+      await admin.unsafe(`CREATE ROLE ${limitedRole} LOGIN PASSWORD 'x' NOSUPERUSER NOCREATEROLE`)
+      const url = new URL(databaseUrl)
+      url.username = limitedRole
+      url.password = 'x'
+      const limited = postgres(url.href, { max: 1 })
+      const warn = vi.fn()
+      try {
+        expect(await aiDatabase.setupAiRole(limited as any, 'whatever', warn)).toBe(true)
+        expect(warn).not.toHaveBeenCalled()
+        await admin.unsafe('ALTER ROLE receiptbox_ai RENAME TO receiptbox_ai_away')
+        try {
+          expect(await aiDatabase.setupAiRole(limited as any, 'whatever', warn)).toBe(false)
+        } finally {
+          await admin.unsafe('ALTER ROLE receiptbox_ai_away RENAME TO receiptbox_ai')
+        }
+      } finally {
+        await limited.end()
+        await migrate()
+      }
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls[0]![0]).toMatch(/CREATEROLE/)
+    })
+  })
+
+  describe('run_sql', () => {
+    beforeEach(async () => {
+      await purchase('Eggs', 'Store A', '2026-01-05', 4, 12, 'ea')
+    })
+
+    it('reads the permitted views, strips a trailing semicolon, and returns column names as written', async () => {
+      const result = await tool('run_sql', { query: 'SELECT item, location AS store_name FROM grocery_entry_details;' })
+      expect(result).toEqual({ rows: [{ item: 'Eggs', store_name: 'Store A' }], truncated: false, items: ['Eggs'] })
+      expect((await tool('run_sql', { query: "SELECT 1 AS n -- trailing comment" })).rows).toEqual([{ n: 1 }])
+    })
+
+    it('blocks writes, even through a writable CTE', async () => {
+      await expect(tool('run_sql', { query: "DELETE FROM grocery_entry_details" })).rejects.toThrow()
+      await expect(tool('run_sql', { query: "WITH d AS (DELETE FROM grocery_entries RETURNING 1) SELECT * FROM d" })).rejects.toThrow(/data-modifying|read-only|permission denied/)
+      await expect(tool('run_sql', { query: "SELECT set_config('transaction_read_only', 'off', true)" })).rejects.toThrow()
+      expect(await sql`SELECT count(*)::int AS n FROM grocery_entries`).toEqual([{ n: 1 }])
+    })
+
+    it('rejects a second statement', async () => {
+      await expect(tool('run_sql', { query: 'SELECT 1; SELECT 2' })).rejects.toThrow()
+      await expect(tool('run_sql', { query: 'SELECT 1; DROP TABLE grocery_entries' })).rejects.toThrow()
+      expect((await sql`SELECT to_regclass('grocery_entries') AS t`)[0]!.t).toBe('grocery_entries')
+    })
+
+    it('denies tables outside the three views under the limited role', async () => {
+      for (const table of ['grocery_entries', 'grocery_receipts', 'grocery_stores', 'grocery_recipes', 'grocery_user_preferences']) {
+        await expect(tool('run_sql', { query: `SELECT * FROM ${table}` })).rejects.toThrow(/permission denied/)
+      }
+      expect((await tool('run_sql', { query: 'SELECT count(*)::int AS n FROM grocery_categories' })).rows).toHaveLength(1)
+    })
+
+    it('times out long queries after 5 seconds', async () => {
+      const started = Date.now()
+      await expect(tool('run_sql', { query: 'SELECT pg_sleep(30)' })).rejects.toThrow(/statement timeout/)
+      expect(Date.now() - started).toBeLessThan(15_000)
+    }, 20_000)
+
+    it('caps at 200 rows and flags truncation only above that', async () => {
+      const over = await tool('run_sql', { query: 'SELECT g FROM generate_series(1, 500) g' })
+      expect(over.rows).toHaveLength(200)
+      expect(over.truncated).toBe(true)
+      const exact = await tool('run_sql', { query: 'SELECT g FROM generate_series(1, 200) g' })
+      expect([exact.rows.length, exact.truncated]).toEqual([200, false])
+    })
+  })
+
+  describe('search_items, price_history, spending_changes', () => {
+    it('finds items by name and returns price history in date order', async () => {
+      await purchase('Free Range Eggs', 'Store A', '2026-01-05', 4, 12, 'ea')
+      await purchase('Free Range Eggs', 'Store A', '2026-02-05', 6, 12, 'ea', true)
+      await purchase('Milk', 'Store A', '2026-02-05', 3, 1, 'L')
+      expect((await tool('search_items', { query: 'eggs' })).rows).toMatchObject([{ value: 'Free Range Eggs', location: 'Store A', price: 6 }])
+      expect((await tool('search_items', { query: 'eggs' })).items).toEqual(['Free Range Eggs'])
+      expect((await tool('price_history', { item: 'free range eggs', start: '2026-01-01', end: '2026-01-31' })).rows).toEqual([{ purchase: 1, unitPrice: 0.3333, sale: false }])
+      expect((await tool('price_history', { item: 'Free Range Eggs', start: null, end: null })).rows).toHaveLength(2)
+    })
+
+    it('summarizes spending for a period', async () => {
+      await purchase('Eggs', 'Store A', '2026-01-05', 10, 12, 'ea')
+      await purchase('Eggs', 'Store A', '2026-02-05', 30, 12, 'ea')
+      const [payload] = (await tool('spending_changes', { period: 'all' })).rows as any[]
+      expect(payload.monthlyTotals).toEqual([{ month: '2026-01', total: 10 }, { month: '2026-02', total: 30 }])
+      expect(payload.itemChanges).toHaveLength(1)
+    })
+  })
+
+  describe('price_anomalies', () => {
+    const anomalies = async (args: Record<string, unknown> = {}) =>
+      (await tool('price_anomalies', { start: '2026-04-01', end: '2026-04-30', threshold_pct: null, ...args })).rows as any[]
+    const history = async (item: string, price = 4, unit = 'ea', size = 1) => {
+      for (const date of ['2026-01-05', '2026-02-05', '2026-03-05']) await purchase(item, 'Store A', date, price, size, unit)
+    }
+
+    it('flags a purchase above the trailing median and reports the comparison', async () => {
+      await history('Eggs', 4, 'ea', 12)
+      await purchase('Eggs', 'Store B', '2026-04-05', 6, 12, 'ea')
+      expect((await tool('price_anomalies', { start: '2026-04-01', end: '2026-04-30', threshold_pct: null })).items).toEqual(['Eggs'])
+      expect(await anomalies()).toEqual([{ item: 'Eggs', store: 'Store B', date: '2026-04-05', paid: 6, paidUnitPrice: 0.5, medianUnitPrice: 0.3333, pctOver: 50 }])
+    })
+
+    it('treats the threshold as strictly greater-than', async () => {
+      await history('Milk', 2, 'L')
+      await purchase('Milk', 'Store A', '2026-04-05', 2.5, 1, 'L')
+      expect(await anomalies()).toEqual([])
+      expect(await anomalies({ threshold_pct: 24 })).toHaveLength(1)
+      expect(await anomalies({ threshold_pct: 25 })).toEqual([])
+    })
+
+    it('excludes sale purchases from the median', async () => {
+      await history('Bread', 4)
+      for (const date of ['2026-03-10', '2026-03-12', '2026-03-14']) await purchase('Bread', 'Store A', date, 1, 1, 'ea', true)
+      await purchase('Bread', 'Store A', '2026-04-05', 4.4, 1, 'ea')
+      expect(await anomalies()).toEqual([])
+    })
+
+    it('needs at least three prior observations in the same unit', async () => {
+      await purchase('Cheese', 'Store A', '2026-02-05', 5, 1, 'lb')
+      await purchase('Cheese', 'Store A', '2026-03-05', 5, 1, 'lb')
+      await purchase('Cheese', 'Store A', '2026-04-05', 10, 1, 'lb')
+      expect(await anomalies()).toEqual([])
+      await purchase('Butter', 'Store A', '2026-01-05', 4, 1, 'lb')
+      await purchase('Butter', 'Store A', '2026-02-05', 4, 1, 'lb')
+      await purchase('Butter', 'Store A', '2026-03-05', 4, 454, 'g')
+      await purchase('Butter', 'Store A', '2026-04-05', 9, 1, 'lb')
+      expect(await anomalies()).toEqual([])
+    })
+
+    it('ignores history older than 365 days and returns nothing for an empty range', async () => {
+      for (const date of ['2024-01-05', '2024-02-05', '2024-03-05']) await purchase('Rice', 'Store A', date, 2, 1, 'kg')
+      await purchase('Rice', 'Store A', '2026-04-05', 9, 1, 'kg')
+      expect(await anomalies()).toEqual([])
+      expect(await anomalies({ start: '2030-01-01', end: '2030-12-31' })).toEqual([])
+    })
+  })
+
+  describe('store_price_gaps', () => {
+    const gaps = async (args: Record<string, unknown> = {}) =>
+      (await tool('store_price_gaps', { start: null, end: null, min_purchases: null, ...args })).rows as any[]
+
+    it('ranks savings against the cheapest store median, scaling per-100 g and mL prices by size', async () => {
+      await purchase('Rice', 'Store A', '2026-01-05', 3, 1000, 'g')
+      await purchase('Rice', 'Store A', '2026-02-05', 3, 1000, 'g')
+      await purchase('Rice', 'Store B', '2026-03-05', 2.5, 500, 'g')
+      await purchase('Oil', 'Store A', '2026-01-05', 5, 1, 'L')
+      await purchase('Oil', 'Store B', '2026-02-05', 7, 1, 'L')
+      expect(await gaps()).toEqual([
+        { item: 'Oil', unit: 'L', cheapestStore: 'Store A', cheapestMedianUnitPrice: 5, purchasesElsewhere: 1, potentialSavings: 2 },
+        { item: 'Rice', unit: 'G', cheapestStore: 'Store A', cheapestMedianUnitPrice: 0.3, purchasesElsewhere: 1, potentialSavings: 1 }
+      ])
+      expect(await gaps({ min_purchases: 4 })).toEqual([])
+    })
+
+    it('needs two stores, ignores single-store items, and respects the date range', async () => {
+      await purchase('Eggs', 'Store A', '2026-01-05', 4, 12, 'ea')
+      await purchase('Eggs', 'Store A', '2026-02-05', 5, 12, 'ea')
+      expect(await gaps()).toEqual([])
+      await purchase('Eggs', 'Store B', '2026-03-05', 6, 12, 'ea')
+      expect(await gaps()).toHaveLength(1)
+      expect(await gaps({ start: '2026-03-01', end: '2026-03-31' })).toEqual([])
+      expect(await gaps({ start: '2030-01-01', end: '2030-01-31' })).toEqual([])
+    })
+
+    it('does not count a purchase cheaper than the cheapest median as savings', async () => {
+      await purchase('Tea', 'Store A', '2026-01-05', 4, 1, 'ea')
+      await purchase('Tea', 'Store A', '2026-01-06', 4, 1, 'ea')
+      await purchase('Tea', 'Store B', '2026-02-05', 3, 1, 'ea')
+      await purchase('Tea', 'Store B', '2026-02-06', 3, 1, 'ea')
+      const [row] = await gaps()
+      expect(row).toMatchObject({ cheapestStore: 'Store B', purchasesElsewhere: 2, potentialSavings: 2 })
+    })
+  })
+})
