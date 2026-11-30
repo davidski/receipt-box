@@ -136,6 +136,23 @@ describe('Highlights page', () => {
     expect(movers.classes()).toContain('[&_td]:align-baseline!')
   })
 
+  it('clips vertical overflow on each table scroller, so a baseline-aligned badge cannot raise a vertical scrollbar in Firefox', async () => {
+    reply = () => highlights([{ month: '2026-09-01', totalSpent: 100 }])
+    const wrapper = await mountPage()
+    const scrollers = ['Core item regularity', 'Packages that shrank', 'Items whose price changed'].map((caption) => {
+      const table = wrapper.findAll('table').find(node => node.get('caption').text().startsWith(caption))!
+      return table.element.parentElement!.classList
+    })
+
+    expect(scrollers).toHaveLength(3)
+    for (const classes of scrollers) {
+      // overflow-x:auto turns overflow-y into auto, so the vertical axis is clipped explicitly. Phones keep overflow visible.
+      expect(classes).toContain('overflow-x-auto')
+      expect(classes).toContain('overflow-y-hidden')
+      expect(classes).toContain('max-sm:overflow-visible')
+    }
+  })
+
   it('omits the hero figure when the index has fewer than two months', async () => {
     reply = () => ({ ...highlights([]), priceIndex: [{ month: '2026-09-01', value: 100, matchedItems: 3 }] })
     const wrapper = await mountPage()

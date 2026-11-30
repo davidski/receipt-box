@@ -502,7 +502,7 @@ function unitCurrency(value: number) {
             <p>Items bought on 3+ receipts across 2+ months; velocity compares non-sale prices.</p>
           </div>
         </div>
-        <div v-if="data.coreItems.length" class="@container overflow-x-auto max-sm:overflow-visible">
+        <div v-if="data.coreItems.length" class="@container overflow-x-auto overflow-y-hidden max-sm:overflow-visible">
           <table :class="[dataTable, 'max-sm:[&_tr]:grid-cols-1 @min-[10rem]:[&_tr]:grid-cols-2']">
             <caption class="sr-only">Core item regularity, price behavior, trend, and net change</caption>
             <thead>
@@ -543,7 +543,7 @@ function unitCurrency(value: number) {
             <p>Smaller packaged goods whose shelf price stayed the same or increased. Variable-weight and per-item purchases are excluded.</p>
           </div>
         </div>
-        <div v-if="data.shrinkflation.length" class="@container overflow-x-auto max-sm:overflow-visible">
+        <div v-if="data.shrinkflation.length" class="@container overflow-x-auto overflow-y-hidden max-sm:overflow-visible">
           <table :class="[dataTable, 'table-fixed max-sm:[&_tr]:grid-cols-1 @min-[10rem]:[&_tr]:grid-cols-2']">
             <caption class="sr-only">Packages that shrank, with shelf price and unit-cost impact; sortable by column</caption>
             <thead>
@@ -578,7 +578,7 @@ function unitCurrency(value: number) {
             <div class="mb-2 flex items-end justify-between gap-5 pb-5">
               <div><h2 id="movers-heading">Recent movers</h2></div>
             </div>
-            <div v-if="data.movers.length" class="@container overflow-x-auto max-sm:overflow-visible">
+            <div v-if="data.movers.length" class="@container overflow-x-auto overflow-y-hidden max-sm:overflow-visible">
               <table :class="[dataTable, 'table-fixed max-sm:[&_tr]:grid-cols-[minmax(0,1fr)_auto] [&_td]:align-baseline!']">
                 <caption class="sr-only">Items whose price changed since the previous purchase</caption>
                 <thead><tr><th scope="col" class="w-[40%]">Item</th><th scope="col" class="w-[40%]">Comparison</th><th scope="col" class="w-[20%]">Change</th></tr></thead>
