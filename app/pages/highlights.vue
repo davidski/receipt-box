@@ -579,7 +579,7 @@ function unitCurrency(value: number) {
               <div><h2 id="movers-heading">Recent movers</h2></div>
             </div>
             <div v-if="data.movers.length" class="@container overflow-x-auto max-sm:overflow-visible">
-              <table :class="[dataTable, 'table-fixed max-sm:[&_tr]:grid-cols-[minmax(0,1fr)_auto]']">
+              <table :class="[dataTable, 'table-fixed max-sm:[&_tr]:grid-cols-[minmax(0,1fr)_auto] [&_td]:align-baseline!']">
                 <caption class="sr-only">Items whose price changed since the previous purchase</caption>
                 <thead><tr><th scope="col" class="w-[40%]">Item</th><th scope="col" class="w-[40%]">Comparison</th><th scope="col" class="w-[20%]">Change</th></tr></thead>
                 <tbody>
@@ -590,9 +590,11 @@ function unitCurrency(value: number) {
                   </NuxtLink>
                   <PriceLine v-if="entry.priceLine.values.length > 1" class="mt-1.5" :values="entry.priceLine.values" :sale="entry.priceLine.sale" :label="`${entry.item} price line`" />
                     </td>
-                    <td data-label="Comparison" class="grid gap-[0.125rem] overflow-hidden max-sm:overflow-visible">
-                      <strong class="truncate text-sm text-(--ink) max-sm:overflow-visible max-sm:text-clip max-sm:whitespace-normal">{{ shortDate(entry.previousPurchasedOn) }} → {{ shortDate(entry.purchasedOn) }}</strong>
-                      <span class="truncate text-sm text-(--muted) max-sm:overflow-visible max-sm:text-clip max-sm:whitespace-normal">{{ entry.previousLocation }} → {{ entry.location }}</span>
+                    <td data-label="Comparison">
+                      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[0.125rem]">
+                        <strong class="truncate text-sm text-(--ink) max-sm:overflow-visible max-sm:text-clip max-sm:whitespace-normal">{{ shortDate(entry.previousPurchasedOn) }} → {{ shortDate(entry.purchasedOn) }}</strong>
+                        <span class="truncate text-sm text-(--muted) max-sm:overflow-visible max-sm:text-clip max-sm:whitespace-normal">{{ entry.previousLocation }} → {{ entry.location }}</span>
+                      </div>
                     </td>
                     <td data-label="Change" class="max-sm:justify-items-end">
                       <PriceChange
