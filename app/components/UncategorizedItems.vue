@@ -2,7 +2,7 @@
 import { maxCategorizeItems, type UncategorizedGroup } from '../../shared/utils/uncategorized-groups'
 
 const props = defineProps<{ categories: string[] }>()
-const emit = defineEmits<{ saved: [], count: [number] }>()
+const emit = defineEmits<{ saved: [] }>()
 
 type GroupState = { category: string | null, source: 'match' | 'ai' | null, excluded: string[], busy: boolean, requested: boolean, suggesting: boolean, noSuggestion: boolean, error: string }
 
@@ -13,7 +13,6 @@ const pageSize = 10
 const visibleCount = ref(pageSize)
 const notice = ref('')
 const groups = computed(() => data.value?.groups ?? [])
-watch(data, value => { if (value) emit('count', value.uncategorizedNames) }, { immediate: true })
 // Kept alive across tabs, so refetch on return: Edit history and Duplicates can rename or categorize names meanwhile.
 // Picks survive for groups whose membership is unchanged, since state is keyed by membership.
 let away = false
