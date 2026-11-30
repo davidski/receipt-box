@@ -1,10 +1,19 @@
-import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import AppHeader from '../app/components/AppHeader.vue'
 
+const runtimeVersion = vi.hoisted(() => ({ value: 'dev' }))
+mockNuxtImport('useRuntimeConfig', () => () => ({
+  app: { baseURL: '/' },
+  public: { appVersion: runtimeVersion.value }
+}))
+
 const mounted: Array<{ unmount: () => void }> = []
-beforeEach(() => registerEndpoint('/api/auth/config', () => ({ enabled: false })))
+beforeEach(() => {
+  runtimeVersion.value = 'dev'
+  return registerEndpoint('/api/auth/config', () => ({ enabled: false }))
+})
 afterEach(() => mounted.splice(0).forEach(wrapper => wrapper.unmount()))
 
 async function navAt(route: string) {
@@ -33,14 +42,35 @@ describe('App header recipe navigation', () => {
   })
 })
 
+async function versionLinkFor(appVersion: string) {
+  runtimeVersion.value = appVersion
+  const wrapper = await mountSuspended(AppHeader, { route: '/' })
+  mounted.push(wrapper)
+  await flushPromises()
+  return wrapper.get('a.app-version')
+}
+
 describe('App header build label', () => {
-  it('shows "build: <version>" linking to the GitHub repository', async () => {
-    const wrapper = await mountSuspended(AppHeader, { route: '/' })
-    mounted.push(wrapper)
-    await flushPromises()
-    const build = wrapper.get('a.app-version')
-    expect(build.text()).toBe('build: dev')
+  it('links the version to the GitHub repository', async () => {
+    const build = await versionLinkFor('dev')
     expect(build.attributes('href')).toBe('https://github.com/davidski/receipt-box')
-    expect(build.attributes('aria-label')).toBe('Build dev, view source on GitHub')
+  })
+
+  it.each(['9f2c1ab', 'ABCDEF0', '0123456789abcdef0123456789abcdef01234567'])('prefixes commit hash %s with "build:" and says Build in the aria label', async (hash) => {
+    const build = await versionLinkFor(hash)
+    expect(build.text()).toBe(`build: ${hash}`)
+    expect(build.attributes('aria-label')).toBe(`Build ${hash}, view source on GitHub`)
+  })
+
+  it.each(['v1.2.3', 'dev'])('shows bare version %s without the "build:" prefix', async (version) => {
+    const build = await versionLinkFor(version)
+    expect(build.text()).toBe(version)
+    expect(build.attributes('aria-label')).toBe(`Version ${version}, view source on GitHub`)
+  })
+
+  it.each(['abcdef', '0123456789abcdef0123456789abcdef012345678', 'xyz1234'])('treats %s as a non-hash version', async (version) => {
+    const build = await versionLinkFor(version)
+    expect(build.text()).toBe(version)
+    expect(build.attributes('aria-label')).toBe(`Version ${version}, view source on GitHub`)
   })
 })
