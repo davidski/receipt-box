@@ -114,6 +114,28 @@ describe('Highlights page', () => {
     expect(items[1]!.find('svg[role="img"]').exists()).toBe(false)
   })
 
+  it('keeps every mover row to three real table cells, with or without a sparkline', async () => {
+    reply = () => ({
+      ...highlights([{ month: '2026-09-01', totalSpent: 100 }]),
+      movers: [mover, { ...mover, id: '2', item: 'Rye bread', priceLine: { values: [3], sale: [false] } }]
+    })
+    const wrapper = await mountPage()
+    const movers = wrapper.findAll('table').find(table => table.get('caption').text().startsWith('Items whose price changed'))!
+    const rows = movers.findAll('tbody tr')
+
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      const cells = row.findAll('td')
+      expect(cells.map(cell => cell.attributes('data-label'))).toEqual(['Item', 'Comparison', 'Change'])
+      // A grid on the cell itself removes it from table layout, so its divider lands mid-row. The grid belongs on a wrapper inside it.
+      expect(cells[1]!.classes()).not.toContain('grid')
+      expect(cells[1]!.find('div').classes()).toContain('grid')
+    }
+    expect(rows[0]!.findAll('td')[1]!.text()).toContain('Big Grocer → Corner Market')
+    // Cells share the row's first-line baseline, so the table class must carry the baseline override.
+    expect(movers.classes()).toContain('[&_td]:align-baseline!')
+  })
+
   it('omits the hero figure when the index has fewer than two months', async () => {
     reply = () => ({ ...highlights([]), priceIndex: [{ month: '2026-09-01', value: 100, matchedItems: 3 }] })
     const wrapper = await mountPage()
