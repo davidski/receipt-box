@@ -4,7 +4,7 @@ import { defineComponent, h } from 'vue'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createError, readBody } from 'h3'
 import ManagePage from '../app/components/ManagePage.vue'
-import { clearNuxtData, clearNuxtState, useState } from '#imports'
+import { clearNuxtData, clearNuxtState, useRouter, useState } from '#imports'
 
 const Slot = defineComponent({ setup: (_, { slots }) => () => h('div', slots.default?.()) })
 // Renders the field's label next to its control, so tests can find a control by the label a person sees.
@@ -22,6 +22,10 @@ const Select = defineComponent({
     ...attrs, value: props.modelValue,
     onChange: (event: Event) => emit('update:modelValue', (event.target as HTMLSelectElement).value)
   }, [h('option', { value: '' }, 'Choose'), ...(props.items || []).map((item: any) => h('option', { value: item.value ?? item }, item.label ?? item))])
+})
+const Tabs = defineComponent({
+  props: ['modelValue', 'items'], emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('div', (props.items || []).map((item: any) => h('button', { 'data-tab': item.value, 'aria-selected': props.modelValue === item.value, onClick: () => emit('update:modelValue', item.value) }, [item.label, item.badge === undefined ? '' : ` ${item.badge}`])))
 })
 const Modal = defineComponent({
   props: ['open', 'title', 'description'],
@@ -103,6 +107,7 @@ beforeEach(() => {
   } })
   registerEndpoint('/api/items/duplicates', () => { duplicateFetches++; return { items: [{ name: 'Soy milk', uses: 2, category: 'Dairy' }], groups: [], hiddenGroups: [] } })
   registerEndpoint('/api/items/dimensions', () => [])
+  registerEndpoint('/api/items/uncategorized', () => ({ groups: [{ id: 'Tofu', variants: [{ name: 'Tofu', uses: 1 }], uses: 1, suggestion: null }], uncategorizedNames: 3 }))
   registerEndpoint('/api/items/rename', { method: 'PATCH', handler: async event => {
     const body = await readBody(event)
     requests.push(body)
@@ -114,7 +119,7 @@ beforeEach(() => {
 
 async function openConflict() {
   const wrapper = await mountSuspended(ManagePage, {
-    route: '/data/items',
+    route: '/data/items?tab=history',
     global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } }
   })
   await flushPromises()
@@ -220,7 +225,7 @@ it('shows a failed resolution without claiming the rename succeeded', async () =
 
 it('changes an item category for all of its historical entries', async () => {
   const wrapper = await mountSuspended(ManagePage, {
-    route: '/data/items',
+    route: '/data/items?tab=history',
     global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } }
   })
   await flushPromises()
@@ -242,7 +247,7 @@ it('changes an item category for all of its historical entries', async () => {
 
 it('clears an item category for all of its historical entries', async () => {
   const wrapper = await mountSuspended(ManagePage, {
-    route: '/data/items',
+    route: '/data/items?tab=history',
     global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } }
   })
   await flushPromises()
@@ -258,15 +263,38 @@ it('clears an item category for all of its historical entries', async () => {
   wrapper.unmount()
 })
 
-it('fetches duplicate item suggestions only once Items is opened', async () => {
+it('fetches duplicate item suggestions only once the Duplicates tab is opened', async () => {
   const stores = await mountSuspended(ManagePage, { route: '/data/stores', global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, UInput: Input, UModal: Modal, UIcon: true } } })
   await flushPromises()
   expect(duplicateFetches).toBe(0)
   stores.unmount()
 
-  const items = await mountSuspended(ManagePage, { route: '/data/items', global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } } })
+  const items = await mountSuspended(ManagePage, { route: '/data/items', global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput, UTabs: Tabs } } })
   await flushPromises()
+  expect(duplicateFetches).toBe(0)
+  expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(true)
+  expect(items.find('form[data-testid="item-history-editor"]').exists()).toBe(false)
+  await vi.waitFor(() => expect(items.get('[data-tab="categorize"]').text()).toBe('Categorize 3'))
+
+  await items.get('[data-tab="duplicates"]').trigger('click')
+  await vi.waitFor(() => expect(duplicateFetches).toBe(1))
+  await vi.waitFor(() => expect(useRouter().currentRoute.value.query.tab).toBe('duplicates'))
+  expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(false)
+  await vi.waitFor(() => expect(items.get('[data-tab="duplicates"]').text()).toBe('Duplicates 0'))
+
+  await items.get('[data-tab="history"]').trigger('click')
+  await vi.waitFor(() => expect(items.find('form[data-testid="item-history-editor"]').exists()).toBe(true))
+  await items.get('[data-tab="categorize"]').trigger('click')
+  await vi.waitFor(() => expect(useRouter().currentRoute.value.query.tab).toBeUndefined())
   expect(duplicateFetches).toBe(1)
+  items.unmount()
+})
+
+it('treats an unknown Items tab as Categorize', async () => {
+  const items = await mountSuspended(ManagePage, { route: '/data/items?tab=nonsense', global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } } })
+  await flushPromises()
+  expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(true)
+  expect(duplicateFetches).toBe(0)
   items.unmount()
 })
 
@@ -388,7 +416,7 @@ it('stacks the add-store and add-category fields on phones so the label does not
 
 it('sets the item-change review sentences in ink, not muted, on the accent-soft panel', async () => {
   const wrapper = await mountSuspended(ManagePage, {
-    route: '/data/items',
+    route: '/data/items?tab=history',
     global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput } }
   })
   await flushPromises()
@@ -501,7 +529,7 @@ it('sends the food resolution when merging a duplicate group', async () => {
     return { target: body.target, mergedNames: 1, mergedEntries: 1 }
   } })
   const wrapper = await mountSuspended(ManagePage, {
-    route: '/data/items',
+    route: '/data/items?tab=duplicates',
     global: { stubs: { UCard: Slot, UFormField: Field, UButton: Button, USelectMenu: Select, UInput: Input, UModal: Modal, UIcon: true, UCheckbox: true, CategoryInput, UBadge: true } }
   })
   await flushPromises()

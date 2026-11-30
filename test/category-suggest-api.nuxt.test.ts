@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as h3 from 'h3'
 
-const mock = vi.hoisted(() => ({ categories: [] as { name: string }[], examples: [] as { category: string, item: string }[], queries: 0 }))
+const mock = vi.hoisted(() => ({ categories: [] as { name: string }[], examples: [] as { category: string, item: string }[], queries: 0, sql: '' }))
 vi.mock('../server/utils/db', () => ({
   db: () => (strings: TemplateStringsArray) => {
     mock.queries++
+    if (strings.join('').includes('row_number')) mock.sql = strings.join('')
     return Promise.resolve(strings.join('').includes('row_number') ? mock.examples : mock.categories)
   }
 }))
@@ -58,6 +59,7 @@ describe('POST /api/categories/suggest', () => {
     expect(await suggest(event({ item: ' Yogurt ' }))).toEqual({ category: 'Dairy' })
     const payload = JSON.parse(JSON.parse(fetchMock.mock.calls[0][1].body).input)
     expect(payload).toEqual({ item: 'Yogurt', categories: ['Dairy', 'Produce'], examples: mock.examples })
+    expect(mock.sql).toContain('similarity(mappings.item, ')
   })
 
   it.each(['NONE', 'Bakery'])('returns null when the provider answers %s', async text => {
