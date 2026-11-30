@@ -184,7 +184,9 @@ export async function suggestItemCategory(config: AiConfig, item: string, exampl
     max_output_tokens: 1000,
     ...reasoningParam(config)
   }))
-  return categories.find(category => categoryKey(category) === categoryKey(text ?? '')) ?? null
+  // A provider failure must not look like "no match", or clients would cache it as a final answer.
+  if (text === null) throw new Error('Category suggestion provider failed')
+  return categories.find(category => categoryKey(category) === categoryKey(text)) ?? null
 }
 
 // ---- Ask: streamed tool-calling chat over the Responses API ----

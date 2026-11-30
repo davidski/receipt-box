@@ -881,12 +881,18 @@ describe('receipt item entry interactions', () => {
     suggestedCategory = 'Beverages'
     matchingReceipt = receipt()
     const soymilk = { ...matchingReceipt.entries[0]!, item: 'Soymilk', category: null }
-    matchingReceipt.entries = [soymilk, { ...soymilk, id: 'entry-2', item: ' soymilk ' }]
+    matchingReceipt.entries = [soymilk, { ...soymilk, id: 'entry-2' }, { ...soymilk, id: 'entry-3', item: 'soymilk' }]
     const wrapper = await mountForm('Test Store', 'receipt-1')
     await flushPromises()
 
-    expect(categorySuggestionCalls).toBe(1)
-    expect(wrapper.findAll('[data-category-suggestion]').map(button => button.text())).toEqual(['Use Beverages', 'Use Beverages'])
+    // Exact item names share a request; a different spelling is a different item, as in category assignment.
+    expect(categorySuggestionCalls).toBe(2)
+    expect(wrapper.findAll('[data-category-suggestion]')).toHaveLength(3)
+
+    await wrapper.get('[data-category-suggestion]').trigger('click')
+    const categories = wrapper.findAll('[data-line-category]').map(input => (input.element as HTMLInputElement).value)
+    expect(categories).toEqual(['Beverages', 'Beverages', ''])
+    expect(wrapper.findAll('[data-category-suggestion]')).toHaveLength(1)
     wrapper.unmount()
   })
 

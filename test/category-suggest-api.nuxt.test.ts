@@ -65,6 +65,11 @@ describe('POST /api/categories/suggest', () => {
     expect(await suggest(event({ item: 'Bread' }))).toEqual({ category: null })
   })
 
+  it('answers 502 when the provider fails, so clients can retry', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 429 }))
+    await expect(suggest(event({ item: 'Bread' }))).rejects.toMatchObject({ statusCode: 502 })
+  })
+
   it('returns null without calling the provider when no examples exist', async () => {
     mock.examples = []
     expect(await suggest(event({ item: 'Bread' }))).toEqual({ category: null })

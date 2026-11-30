@@ -948,11 +948,11 @@ function changeCategory(line: ReceiptLine, category: string | null) {
 }
 
 let categoriesReady: Promise<void> = Promise.resolve()
-// One request per distinct item name, shared by duplicate lines; failures are dropped so they can retry.
+// One request per item name (matched like setVisibleItemCategory), shared by duplicate lines; failures are dropped so they can retry.
 const categorySuggestionRequests = new Map<string, Promise<{ category: string | null }>>()
 
 function requestCategorySuggestion(item: string) {
-  const key = categoryKey(item)
+  const key = item.trim()
   let pending = categorySuggestionRequests.get(key)
   if (!pending) {
     pending = $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item } })
@@ -1523,7 +1523,7 @@ async function deleteReceipt() {
             <div>
               <CategoryInput :data-line-category="line.key" :aria-describedby="`category-scope-${line.key}`" v-model="line.category" :items="categoryChoices" @change="changeCategory(line, $event)" @tab-next="focusLineNotes(line)" :ui="{ base: 'px-2.5 py-2' }" />
               <small :id="`category-scope-${line.key}`" class="category-scope-hint leading-[1.35] mt-[0.3125rem] block text-xs text-muted">Applies to all purchases of this item.</small>
-              <UButton v-if="line.categorySuggestion" type="button" :label="`Use ${line.categorySuggestion}`" icon="i-lucide-sparkles" color="primary" variant="soft" size="xs" class="mt-1.5" data-category-suggestion @click="applyCategorySuggestion(line)" />
+              <UButton v-if="line.categorySuggestion && !line.category" type="button" :label="`Use ${line.categorySuggestion}`" icon="i-lucide-sparkles" color="primary" variant="soft" size="xs" class="mt-1.5" data-category-suggestion @click="applyCategorySuggestion(line)" />
             </div>
           </UFormField>
           <UFormField label="Notes" :name="`notes-${line.key}`" class="field relative grid min-w-0">

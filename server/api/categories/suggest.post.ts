@@ -23,6 +23,9 @@ export default defineEventHandler(async (event) => {
     ORDER BY lower(category), category, lower(item), item
     `
   ])
-  const category = await suggestItemCategory(config, item, examples, categoryRows.map(row => row.name))
-  return { category }
+  try {
+    return { category: await suggestItemCategory(config, item, examples, categoryRows.map(row => row.name)) }
+  } catch {
+    throw createError({ statusCode: 502, statusMessage: 'Category suggestion is unavailable' })
+  }
 })

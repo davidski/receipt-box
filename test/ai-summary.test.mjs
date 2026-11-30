@@ -226,6 +226,11 @@ describe('suggestItemCategory', () => {
     assert.equal(await suggestItemCategory(config, 'Pear', examples, ['Produce', 'Pantry']), null)
   })
 
+  test('throws on provider failure so it is not mistaken for no match', async () => {
+    stubFetch(async () => reply('', 429))
+    await assert.rejects(suggestItemCategory(config, 'Pear', [{ category: 'Produce', item: 'Apples' }], ['Produce']))
+  })
+
   test('skips AI when no mapped examples exist', async () => {
     const fetchMock = stubFetch(async () => reply('Produce'))
     assert.equal(await suggestItemCategory(config, 'Pear', [], ['Produce']), null)
