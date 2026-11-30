@@ -36,6 +36,10 @@ services:
       NUXT_OAUTH_OIDC_REDIRECT_URL: ${NUXT_OAUTH_OIDC_REDIRECT_URL:-}
       MEALIE_URL: ${MEALIE_URL:-}
       MEALIE_API_TOKEN: ${MEALIE_API_TOKEN:-}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-6-luna}
+      AI_REASONING_EFFORT: ${AI_REASONING_EFFORT-none}
+      AI_BASE_URL: ${AI_BASE_URL:-https://api.openai.com/v1}
     ports:
       - "127.0.0.1:${APP_PORT:-3000}:3000"
     depends_on:

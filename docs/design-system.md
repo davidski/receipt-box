@@ -215,6 +215,7 @@ Use Nuxt UI `UButton`, not a native button. Pick the variant from this table, to
 Rules:
 
 - Inputs, selects, and textareas keep their `line-control` border. On a card the input fill matches the surface, so the border is the only edge that shows where the field is.
+- An invalid input recolors that 1px border to `danger`; it gets no extra ring. The error text next to the field carries the message.
 - Ghost buttons have no border or fill at rest. They rely on a clear label and an icon, and show their shape on hover and focus.
 - Leading icons from Lucide (`icon="i-lucide-*"`) are the default for actions. Leave the icon out when it adds no meaning or makes the label wrap.
 - Button text size comes from the `size` prop, never from surrounding text. In this version of Nuxt UI, `xs` and `sm` are 0.75rem (12px), `md` and `lg` are 0.875rem (14px), and `xl` is 1rem (16px). Never set a font size on a button or on a parent to resize its text.

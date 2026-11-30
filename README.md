@@ -144,6 +144,32 @@ stay hidden.
 Foods and units sync when the app starts. To sync again, use **Sync now** at
 `/data/mealie`, where you also map grocery items to Mealie foods.
 
+### Optional AI spending summary
+
+The highlights tab can show a one- or two-sentence summary of how recent
+spending changed. It is off by default. Set `AI_API_KEY` on the application
+container to turn it on:
+
+```dotenv
+AI_API_KEY=replace-with-an-api-key
+AI_MODEL=gpt-6-luna
+AI_BASE_URL=https://api.openai.com/v1
+```
+
+`AI_BASE_URL` can point at any OpenAI-compatible chat completions API. Receipt
+Box sends the selected period's monthly spending totals and month-over-month
+changes, plus up to six item-level changes: the largest increases and decreases
+between the latest month and the month before it. Each item name is capped at
+40 characters and sent with its rounded dollar totals. Store names and receipts
+are never included. The key stays on the server.
+
+The server caches up to 100 summaries in memory; a restart clears them, and
+failed requests are not cached. The browser also keeps the last summary for each
+period in local storage. When a refresh fails or returns no summary, the
+highlights tab shows that saved summary labelled **Cached** (and **Cached ·
+updating…** while a refresh runs). With nothing saved, a failed request shows no
+summary.
+
 ## Configuration
 
 The application uses these settings:
@@ -160,6 +186,10 @@ The application uses these settings:
 | `NUXT_OAUTH_OIDC_REDIRECT_URL` | At container start | Optional explicit public callback URL; recommended behind a reverse proxy |
 | `MEALIE_URL` | At container start | Optional base URL of a Mealie instance; Mealie is disabled unless this and `MEALIE_API_TOKEN` are set |
 | `MEALIE_API_TOKEN` | At container start | Optional Mealie API token used only by the server |
+| `AI_API_KEY` | At container start | Optional API key for the AI spending summary; the summary is disabled when unset |
+| `AI_MODEL` | At container start | Optional model name for the summary; defaults to `gpt-6-luna` |
+| `AI_REASONING_EFFORT` | At container start | Optional `reasoning_effort` value; defaults to `none` for fast replies. Set it empty to omit the parameter for providers that reject it |
+| `AI_BASE_URL` | At container start | Optional OpenAI-compatible API base URL; defaults to `https://api.openai.com/v1` |
 | `APP_PORT` | At container start | Host loopback port used to reach the app server |
 | `NUXT_APP_BASE_URL` | At image build | Public path where the app is mounted; must start and end with `/` |
 | `NUXT_PUBLIC_API_BASE` | At image build | URL used by the browser for API requests; may be a path or full URL |

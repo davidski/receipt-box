@@ -1,7 +1,8 @@
 import { priceLines } from '../utils/price-lines'
 import { db, publicEntry, type GroceryEntry } from '../utils/db'
 import { priceStability, priceTrend } from '../../shared/utils/core-price'
-import { categoryPriceChanges, priceIndex, shrinkflation, spendChanges, type HighlightObservation } from '../../shared/utils/highlight-reports'
+import { categoryPriceChanges, priceIndex, shrinkflation, spendChanges } from '../../shared/utils/highlight-reports'
+import { buildMonthlySpend, monthlySpendRows, observations, parsePeriod, reportRows, reportingPeriod, type ReportRow } from '../utils/highlight-spend'
 
 type MoverRow = GroceryEntry & {
   previousPurchasedOn: string | Date
@@ -21,46 +22,11 @@ type CoreItemRow = {
   netChangePercent: string | null
 }
 
-type ReportRow = {
-  purchasedOn: string | Date
-  item: string
-  size: string | null
-  unit: string | null
-  price: string
-  costPerUnit: string | null
-  saleItem: boolean
-  category: string | null
-}
-
 export default defineEventHandler(async (event) => {
   const sql = db()
-  const period = String(getQuery(event).period ?? 'all')
-  let startDate: string | null = null
-  let endDate: string | null = null
+  const { startDate, endDate } = parsePeriod(String(getQuery(event).period ?? 'all'))
 
-  if (period === 'current-month' || period === '12m') {
-    const today = new Date()
-    const currentMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), 1))
-    const start = new Date(currentMonth)
-    const end = new Date(currentMonth)
-
-    if (period === 'current-month') {
-      end.setUTCMonth(end.getUTCMonth() + 1)
-    } else {
-      start.setUTCMonth(start.getUTCMonth() - 12)
-    }
-
-    startDate = start.toISOString().slice(0, 10)
-    endDate = end.toISOString().slice(0, 10)
-  } else if (/^\d{4}$/.test(period)) {
-    const year = Number(period)
-    if (year >= 1900 && year < 9999) {
-      startDate = `${year}-01-01`
-      endDate = `${year + 1}-01-01`
-    }
-  }
-
-  const [yearRows, summaryRows, moverRows, storeRows, monthlySpendRows, coreItemRows, reportRows, shrinkRows] = await Promise.all([
+  const [yearRows, summaryRows, moverRows, storeRows, spendRows, coreItemRows, reportData, shrinkRows] = await Promise.all([
     sql<{ year: number }[]>`
       SELECT DISTINCT extract(year FROM purchased_on)::int AS year
       FROM grocery_entry_details
@@ -124,16 +90,7 @@ export default defineEventHandler(async (event) => {
       ORDER BY sum(price) DESC, max(purchased_on) DESC
       LIMIT 6
     `,
-    sql<{ month: string | Date, totalSpent: string }[]>`
-      SELECT date_trunc('month', purchased_on)::date AS month,
-        sum(price)::text AS total_spent
-      FROM grocery_entry_details
-      WHERE NOT non_grocery
-        AND (${startDate}::date IS NULL OR purchased_on >= ${startDate}::date)
-        AND (${endDate}::date IS NULL OR purchased_on < ${endDate}::date)
-      GROUP BY date_trunc('month', purchased_on)
-      ORDER BY date_trunc('month', purchased_on)
-    `,
+    monthlySpendRows(sql, startDate, endDate),
     sql<CoreItemRow[]>`
       WITH filtered AS (
         SELECT *
@@ -203,14 +160,7 @@ export default defineEventHandler(async (event) => {
       ORDER BY item_stats.purchases DESC, item_stats.active_months DESC, item_stats.last_purchased_on DESC, item_stats.name
       LIMIT 12
     `,
-    sql<ReportRow[]>`
-      SELECT purchased_on, item, size::text, unit, price::text, cost_per_unit::text, sale_item, category
-      FROM grocery_entry_details
-      WHERE NOT non_grocery
-        AND (${startDate}::date IS NULL OR purchased_on >= ${startDate}::date)
-        AND (${endDate}::date IS NULL OR purchased_on < ${endDate}::date)
-      ORDER BY purchased_on, id
-    `,
+    reportRows(sql, startDate, endDate),
     sql<ReportRow[]>`
       SELECT purchased_on, item, size::text, unit, price::text, cost_per_unit::text, sale_item, category
       FROM grocery_entry_details
@@ -221,48 +171,9 @@ export default defineEventHandler(async (event) => {
   ])
 
   const summary = summaryRows[0]
-  let reportingPeriod: { startDate: string, endDate: string } | null = null
-  if (startDate && endDate) {
-    const inclusiveEnd = new Date(`${endDate}T00:00:00Z`)
-    inclusiveEnd.setUTCDate(inclusiveEnd.getUTCDate() - 1)
-    reportingPeriod = { startDate, endDate: inclusiveEnd.toISOString().slice(0, 10) }
-  }
-  const monthKey = (value: string | Date) => value instanceof Date
-    ? value.toISOString().slice(0, 7) + '-01'
-    : String(value).slice(0, 7) + '-01'
-  const spendByMonth = new Map(monthlySpendRows.map(row => [monthKey(row.month), Number(row.totalSpent)]))
-  const firstMonth = endDate
-    ? `${startDate!.slice(0, 7)}-01`
-    : monthlySpendRows[0] ? monthKey(monthlySpendRows[0].month) : null
-  let lastMonth = monthlySpendRows.length ? monthKey(monthlySpendRows.at(-1)!.month) : null
-  if (endDate) {
-    const end = new Date(`${endDate}T00:00:00Z`)
-    end.setUTCMonth(end.getUTCMonth() - 1)
-    lastMonth = end.toISOString().slice(0, 7) + '-01'
-  }
+  const monthlySpend = buildMonthlySpend(spendRows, startDate, endDate)
 
-  const monthlySpend: { month: string, totalSpent: number }[] = []
-  if (firstMonth && lastMonth) {
-    const cursor = new Date(`${firstMonth}T00:00:00Z`)
-    const end = new Date(`${lastMonth}T00:00:00Z`)
-    while (cursor <= end) {
-      const month = cursor.toISOString().slice(0, 7) + '-01'
-      monthlySpend.push({ month, totalSpent: spendByMonth.get(month) ?? 0 })
-      cursor.setUTCMonth(cursor.getUTCMonth() + 1)
-    }
-  }
-
-  const observations = (rows: ReportRow[]): HighlightObservation[] => rows.map(row => ({
-    purchasedOn: row.purchasedOn instanceof Date ? row.purchasedOn.toISOString().slice(0, 10) : String(row.purchasedOn).slice(0, 10),
-    item: row.item,
-    size: row.size === null ? null : Number(row.size),
-    unit: row.unit,
-    price: Number(row.price),
-    costPerUnit: row.costPerUnit === null ? null : Number(row.costPerUnit),
-    saleItem: row.saleItem,
-    category: row.category
-  }))
-  const reportObservations = observations(reportRows)
+  const reportObservations = observations(reportData)
   const shrinkStart = startDate
   const shrinkEnd = endDate
 
@@ -270,7 +181,7 @@ export default defineEventHandler(async (event) => {
 
   return {
     availableYears: yearRows.map(row => row.year),
-    reportingPeriod,
+    reportingPeriod: reportingPeriod(startDate, endDate),
     summary: {
       entries: Number(summary?.entries ?? 0),
       receipts: Number(summary?.receipts ?? 0),

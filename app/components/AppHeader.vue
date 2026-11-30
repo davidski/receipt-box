@@ -5,6 +5,14 @@ const route = useRoute()
 const config = useRuntimeConfig()
 const brandIconURL = `${config.app.baseURL}favicon.svg`
 const appVersion = config.public.appVersion
+const versionLabel = computed(() => {
+  // All-digit strings (e.g. a 20261130 date tag) are not hashes: require one a–f letter.
+  const isCommit = /^(?=.*[a-f])[0-9a-f]{7,40}$/i.test(appVersion)
+  return {
+    text: isCommit ? `build: ${appVersion}` : appVersion,
+    aria: `${isCommit ? 'Build' : 'Version'} ${appVersion}, view source on GitHub`
+  }
+})
 const repoURL = 'https://github.com/davidski/receipt-box'
 const { enabled: authEnabled } = useAuthMode()
 const { loggedIn, user, clear } = useUserSession()
@@ -38,9 +46,9 @@ async function logout() {
         :to="repoURL"
         target="_blank"
         class="app-version -mt-2.5 ml-[3.25rem] w-max font-mono text-xs leading-none text-(--muted) max-[640.01px]:hidden"
-        :aria-label="`Version ${appVersion}, view source on GitHub`"
+        :aria-label="versionLabel.aria"
       >
-        {{ appVersion }}
+        {{ versionLabel.text }}
       </ULink>
     </div>
 
