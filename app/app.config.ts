@@ -1,11 +1,13 @@
 const inputBase = 'w-full min-h-11 px-3.5 py-2 text-base rounded-(--radius-input) border border-(--line-control) bg-(--surface-strong) text-(--ink) focus:border-(--accent) focus:outline-[3px] focus:outline-(--focus-ring) focus:outline-offset-2 focus:shadow-none transition-[border-color,box-shadow] duration-150'
 
 const inputTextBase = { fixed: false, class: 'md:text-base' }
+// A form-field error recolors the 1px border instead of adding Nuxt UI's inset ring.
+const inputError = { color: 'error', highlight: true, class: 'ring-0 border-(--danger)' } as const
 
 // inputBase draws the 1px token border, so drop the outline variant's inset ring that would double it.
 const outline = 'text-highlighted bg-default ring-0'
-const inputTheme = { slots: { base: inputBase }, variants: { variant: { outline } }, compoundVariants: [inputTextBase] }
-const selectTheme = { slots: { base: inputBase }, variants: { variant: { outline: `${outline} hover:bg-elevated disabled:bg-default` } }, compoundVariants: [inputTextBase] }
+const inputTheme = { slots: { base: inputBase }, variants: { variant: { outline } }, compoundVariants: [inputTextBase, inputError] }
+const selectTheme = { slots: { base: inputBase }, variants: { variant: { outline: `${outline} hover:bg-elevated disabled:bg-default` } }, compoundVariants: [inputTextBase, inputError] }
 
 export default defineAppConfig({
   ui: {
