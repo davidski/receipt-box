@@ -166,7 +166,7 @@ beforeEach(() => {
   } })
 })
 
-async function mountMealie(route = '/data/mealie') {
+async function mountMealie(route = '/data/mealie?tab=mappings') {
   const wrapper = await mountSuspended(MealieManage, { route, global: { stubs } })
   await flushPromises()
   return wrapper
@@ -184,6 +184,15 @@ const box = (scope: Wrapper | ReturnType<Wrapper['get']>, label: string) => {
 const optionTexts = (scope: Wrapper | ReturnType<Wrapper['get']>) => scope.findAll('[role="option"]').map(option => option.text())
 const choose = (scope: Wrapper | ReturnType<Wrapper['get']>, value: string) => scope.get(`[role="option"][data-value="${value}"]`).trigger('click')
 const rows = (wrapper: Wrapper) => wrapper.get('[data-testid="food-mapping-list"]').findAll('li strong').map(row => row.text())
+// Sync now lives on the Sync subtab, so a run from Food mappings goes there and comes back.
+const syncFromSyncTab = async (wrapper: Wrapper) => {
+  await wrapper.get('[data-tab="sync"]').trigger('click')
+  await vi.waitFor(() => expect(wrapper.find('[data-testid="mealie-status"]').exists()).toBe(true))
+  await buttonText(wrapper, 'Sync now').trigger('click')
+  await flushPromises()
+  await wrapper.get('[data-tab="mappings"]').trigger('click')
+  await vi.waitFor(() => expect(wrapper.find('[data-testid="food-mapping-list"]').exists()).toBe(true))
+}
 const mountManage = async (route: string) => {
   const wrapper = await mountSuspended(ManagePage, { route, global: { stubs: { ...stubs, UFormField: Slot, UInput: true, UCheckbox: true, CategoryInput: true } } })
   await flushPromises()
@@ -222,7 +231,7 @@ it('links to the Mealie section when configured', async () => {
 
 describe('integration', () => {
   it('shows counts and the last sync time', async () => {
-    const text = (await mountMealie()).get('[data-testid="mealie-status"]').text()
+    const text = (await mountMealie('/data/mealie')).get('[data-testid="mealie-status"]').text()
     expect(text).toContain(new Date(configured.lastSyncedAt).toLocaleString())
     expect(text).toContain('Foods706')
     expect(text).toContain('Units12')
@@ -230,23 +239,48 @@ describe('integration', () => {
   })
 
   it('introduces the section in plain words', async () => {
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     const text = wrapper.text()
-    expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Sync', 'Food mappings'])
+    expect(wrapper.findAll('h2').map(heading => heading.text())).toEqual(['Sync'])
     expect(text).toContain('Bring in foods and units from Mealie with Sync now below. Also syncs automatically on every server start.')
     expect(text).not.toContain('kept up to date')
     expect(text).not.toContain('read-only')
   })
 
+  it('opens on Sync, with Food mappings one subtab away that lands in the query', async () => {
+    const wrapper = await mountMealie('/data/mealie')
+    expect(wrapper.findAll('[data-tab]').map(tab => tab.attributes('data-tab'))).toEqual(['sync', 'mappings'])
+    expect(wrapper.find('[data-testid="food-mapping-list"]').exists()).toBe(false)
+    await wrapper.get('[data-tab="mappings"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.get('[data-testid="food-mapping-list"]').exists()).toBe(true))
+    expect(useRoute().query).toEqual({ tab: 'mappings' })
+    expect(wrapper.find('[data-testid="mealie-status"]').exists()).toBe(false)
+    await wrapper.get('[data-tab="sync"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="mealie-status"]').exists()).toBe(true))
+    expect(useRoute().query).toEqual({})
+  })
+
+  it('opens the subtab named in the query, and Sync for an unknown one', async () => {
+    expect((await mountMealie('/data/mealie?tab=mappings')).find('[data-testid="food-mapping-list"]').exists()).toBe(true)
+    expect((await mountMealie('/data/mealie?tab=nonsense')).find('[data-testid="mealie-status"]').exists()).toBe(true)
+  })
+
+  it('makes no suggestion requests while Sync is showing, then asks once Food mappings opens', async () => {
+    const wrapper = await mountMealie('/data/mealie')
+    expect(suggestionQueries).toEqual([])
+    await wrapper.get('[data-tab="mappings"]').trigger('click')
+    await vi.waitFor(() => expect(suggestionQueries.sort()).toEqual(['Flour', 'Old Sauce', 'Sugar']))
+  })
+
   it('shows a catalog that has never synced, and the last error', async () => {
     status = { ...configured, lastSyncedAt: null, lastError: 'Mealie GET /api/foods returned 500' }
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     expect(wrapper.get('[data-testid="mealie-status"]').text()).toContain('Never')
     expect(wrapper.get('[data-testid="mealie-last-error"]').text()).toContain('returned 500')
   })
 
   it('syncs without force and reports the result', async () => {
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await flushPromises()
     expect(syncBodies).toEqual([{ force: false }])
@@ -261,7 +295,7 @@ describe('integration', () => {
     [{ deactivatedFoods: 1, deactivatedUnits: 3 }, 'Synced 706 foods and 12 units. 1 food is no longer in Mealie. 3 units are no longer in Mealie.']
   ])('mentions only the foods and units that left Mealie: %j', async (gone, notice) => {
     syncHandler = () => ({ status: 'synced', foods: 706, aliases: 30, units: 12, ...gone })
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await vi.waitFor(() => expect(wrapper.text()).toContain(notice))
     if (!gone.deactivatedFoods && !gone.deactivatedUnits) expect(wrapper.text()).not.toContain('no longer in Mealie.')
@@ -269,7 +303,7 @@ describe('integration', () => {
 
   it('says when another sync already holds the lock', async () => {
     syncHandler = () => ({ status: 'skipped' })
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await vi.waitFor(() => expect(wrapper.text()).toContain('Another sync is already running'))
   })
@@ -279,7 +313,7 @@ describe('integration', () => {
       if (!force) throw createError({ statusCode: 409, statusMessage: 'Mealie sync refused to deactivate 300 of 706 cached foods', data: { forceable: true } })
       return { status: 'synced', foods: 406, aliases: 0, units: 0, deactivatedFoods: 300, deactivatedUnits: 0 }
     }
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await flushPromises()
     const dialog = wrapper.get('[data-dialog="Deactivate these foods?"]')
@@ -295,7 +329,7 @@ describe('integration', () => {
 
   it('does not force when the guard confirmation is cancelled', async () => {
     syncHandler = () => { throw createError({ statusCode: 409, statusMessage: 'refused', data: { forceable: true } }) }
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await flushPromises()
     await buttonText(wrapper, 'Cancel').trigger('click')
@@ -310,7 +344,7 @@ describe('integration', () => {
     [502, 'Mealie GET /api/foods returned 500']
   ])('shows a %i that is not the guard without offering force', async (statusCode, statusMessage) => {
     syncHandler = () => { throw createError({ statusCode, statusMessage }) }
-    const wrapper = await mountMealie()
+    const wrapper = await mountMealie('/data/mealie')
     await buttonText(wrapper, 'Sync now').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-dialog]').exists()).toBe(false)
@@ -651,7 +685,7 @@ describe('suggestions', () => {
     const wrapper = await mountMealie()
     await vi.waitFor(() => expect(pending).toHaveLength(1))
     suggestionsByItem.Flour = [chickpeas]
-    await buttonText(wrapper, 'Sync now').trigger('click')
+    await syncFromSyncTab(wrapper)
     await vi.waitFor(() => expect(wrapper.find('button[aria-label="Accept Chickpeas for Flour"]').exists()).toBe(true))
     pending[0]!()
     await new Promise(resolve => setTimeout(resolve, 20))
@@ -872,7 +906,7 @@ describe('focused food', () => {
     expect(panel(wrapper).find('input[role="combobox"]').exists()).toBe(false)
 
     cachedFoods['food-new'] = { id: 'food-new', name: 'Saffron', active: true }
-    await buttonText(wrapper, 'Sync now').trigger('click')
+    await syncFromSyncTab(wrapper)
     await vi.waitFor(() => expect(panel(wrapper).text()).toContain('Map a grocery item to Saffron'))
   })
 
@@ -905,8 +939,18 @@ describe('focused food', () => {
     await vi.waitFor(() => expect(rows(wrapper)).toEqual(['Old Sauce']))
     await button(wrapper, 'Dismiss food focus').trigger('click')
     await vi.waitFor(() => expect(wrapper.find('[data-testid="food-focus"]').exists()).toBe(false))
-    expect(useRoute().query).toEqual({})
+    expect(useRoute().query).toEqual({ tab: 'mappings' })
     expect(rows(wrapper)).toHaveLength(5)
+  })
+
+  it('lands on Food mappings without a tab, and still lets Sync be opened', async () => {
+    const wrapper = await mountMealie('/data/mealie?food=food-9&recipe=curry')
+    await vi.waitFor(() => expect(panel(wrapper).text()).toContain('Lentils'))
+    expect(wrapper.find('[data-testid="food-mapping-list"]').exists()).toBe(true)
+    await wrapper.get('[data-tab="sync"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="mealie-status"]').exists()).toBe(true))
+    expect(useRoute().query).toEqual({ food: 'food-9', recipe: 'curry', tab: 'sync' })
+    expect(wrapper.find('[data-testid="food-focus"]').exists()).toBe(false)
   })
 
   it('keeps the query through the Manage page', async () => {
@@ -918,7 +962,7 @@ describe('focused food', () => {
 
 describe('searching the mappings', () => {
   const search = (wrapper: Wrapper) => box(wrapper, 'Search items and foods')
-  const tabs = (wrapper: Wrapper) => wrapper.findAll('[data-tab]').map(tab => tab.text())
+  const tabs = (wrapper: Wrapper) => wrapper.findAll('[data-tab]').map(tab => tab.text()).slice(2)
 
   it('matches the grocery item name, ignoring case, within the active tab', async () => {
     const wrapper = await mountMealie()
@@ -1172,7 +1216,7 @@ describe('button hierarchy and badges', () => {
   const lentilsSuggestion = { mealieFoodId: 'food-9', foodName: 'Lentils', matchType: 'exact_name', matchedText: 'Lentils', similarity: null }
   const quiet = (candidate: { attributes: (name: string) => string | undefined }) => [candidate.attributes('variant'), candidate.attributes('color')]
 
-  it('leaves Sync now as the only solid primary button, even with suggestions, a focus panel and results showing', async () => {
+  it('leaves no solid primary button on Food mappings, even with suggestions, a focus panel and results showing, and Sync now as the only one on Sync', async () => {
     suggestionsByItem.Flour = [lentilsSuggestion]
     suggestionsByItem.Sugar = [lentilsSuggestion]
     const wrapper = await mountMealie('/data/mealie?food=food-9&recipe=curry')
@@ -1181,8 +1225,12 @@ describe('button hierarchy and badges', () => {
     await vi.waitFor(() => expect(wrapper.find('[data-testid="food-focus-results"] button').exists()).toBe(true))
     await box(wrapper, 'Search items and foods').setValue('')
     const solid = wrapper.findAll('button[type="button"]').filter(candidate => !candidate.attributes('variant'))
-    expect(solid.map(candidate => candidate.text())).toEqual(['Sync now'])
-    expect(solid[0]!.attributes('color')).toBeUndefined()
+    expect(solid).toEqual([])
+    await wrapper.get('[data-tab="sync"]').trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-testid="mealie-status"]').exists()).toBe(true))
+    const onSync = wrapper.findAll('button[type="button"]').filter(candidate => !candidate.attributes('variant') && !candidate.attributes('data-tab'))
+    expect(onSync.map(candidate => candidate.text())).toEqual(['Sync now'])
+    expect(onSync[0]!.attributes('color')).toBeUndefined()
   })
 
   it('makes Accept a ghost neutral button that keeps its check icon and touch target', async () => {

@@ -27,6 +27,13 @@ const router = useRouter()
 const focusId = computed(() => typeof route.query.food === 'string' ? route.query.food : '')
 const backSlug = computed(() => typeof route.query.recipe === 'string' ? route.query.recipe : '')
 const { data: focusFood, status: focusStatus, error: focusError, execute: loadFocusFood } = useFetch<CachedFood>(() => apiUrl(`/mealie/foods/${encodeURIComponent(focusId.value)}`), { key: 'mealie-focus-food', immediate: false, watch: false, server: false })
+type MealieTab = 'sync' | 'mappings'
+// The subtab lives in the query so it can be linked and survives reload. Sync is the default, but a food link from a recipe lands on Food mappings.
+const mealieTab = computed<MealieTab>({
+  get: () => route.query.tab === 'sync' || route.query.tab === 'mappings' ? route.query.tab : focusId.value ? 'mappings' : 'sync',
+  set: tab => void navigateTo({ query: { ...route.query, tab: tab === 'sync' && !focusId.value ? undefined : tab } }, { replace: true })
+})
+const mealieTabs = [{ label: 'Sync', value: 'sync' }, { label: 'Food mappings', value: 'mappings' }]
 const backName = computed(() => typeof route.query.name === 'string' ? route.query.name : '')
 const listSearch = ref('')
 const focusSearch = ref('')
@@ -82,7 +89,7 @@ const filterTabs = computed(() => [
 ])
 const filteredRows = computed(() => tabRows.value[filter.value])
 const visibleList = computed(() => filteredRows.value.slice(0, visibleRows.value))
-const unloadedSuggestions = computed(() => visibleList.value.filter(row => needsFood(row) && !suggestions.has(row.item)).map(row => row.item))
+const unloadedSuggestions = computed(() => mealieTab.value !== 'mappings' ? [] : visibleList.value.filter(row => needsFood(row) && !suggestions.has(row.item)).map(row => row.item))
 // An empty search lists the suggestions, with their reasons, ahead of the catalog.
 const foodOptions = computed<FoodOption[]>(() => {
   const loaded = foodSearch.value.trim() ? null : suggestions.get(editingItem.value ?? '')
@@ -102,7 +109,7 @@ const focusTitle = computed(() => {
 const focusErrorText = computed(() => {
   switch (focusError.value?.statusCode) {
     case 400: return 'This link has an invalid food id.'
-    case 404: return 'This food hasn\'t reached Receipt Box yet. Use Sync now above to refresh it, then come back.'
+    case 404: return 'This food hasn\'t reached Receipt Box yet. Use Sync now on the Sync tab to refresh it, then come back.'
     default: return errorMessage(focusError.value, 'Could not load this food')
   }
 })
@@ -304,7 +311,8 @@ function focusOtherFood(food: string) {
 
 function dismissFocus() {
   focusMessage.value = null
-  void router.replace({ query: { ...route.query, food: undefined, recipe: undefined, name: undefined } })
+  // Pinning the tab keeps the page on Food mappings, which only the food link made the default.
+  void router.replace({ query: { ...route.query, tab: mealieTab.value, food: undefined, recipe: undefined, name: undefined } })
 }
 
 watch(focusId, (id) => {
@@ -339,7 +347,8 @@ async function confirmClear() {
 
 <template>
   <section class="mt-0" aria-label="Mealie">
-    <UCard class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <UTabs v-model="mealieTab" :items="mealieTabs" :content="false" variant="link" aria-label="Mealie tools" class="mt-6" />
+    <UCard v-if="mealieTab === 'sync'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-refresh-cw" /></div>
       <div class="min-w-0">
         <h2 class="text-heading">Sync</h2>
@@ -360,7 +369,7 @@ async function confirmClear() {
       </div>
     </UCard>
 
-    <UCard class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <UCard v-else class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-link" /></div>
       <div class="min-w-0">
         <h2 class="text-heading">Food mappings</h2>
