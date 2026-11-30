@@ -38,9 +38,9 @@ async function logout() {
         :to="repoURL"
         target="_blank"
         class="app-version -mt-2.5 ml-[3.25rem] w-max font-mono text-xs leading-none text-(--muted) max-[640.01px]:hidden"
-        :aria-label="`Version ${appVersion}, view source on GitHub`"
+        :aria-label="`Build ${appVersion}, view source on GitHub`"
       >
-        {{ appVersion }}
+        build: {{ appVersion }}
       </ULink>
     </div>
 

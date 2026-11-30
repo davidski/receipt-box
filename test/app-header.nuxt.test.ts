@@ -33,14 +33,14 @@ describe('App header recipe navigation', () => {
   })
 })
 
-describe('App header version', () => {
-  it('shows the build version linking to the GitHub repository', async () => {
+describe('App header build label', () => {
+  it('shows "build: <version>" linking to the GitHub repository', async () => {
     const wrapper = await mountSuspended(AppHeader, { route: '/' })
     mounted.push(wrapper)
     await flushPromises()
-    const version = wrapper.get('a.app-version')
-    expect(version.text()).toBe('dev')
-    expect(version.attributes('href')).toBe('https://github.com/davidski/receipt-box')
-    expect(version.attributes('aria-label')).toBe('Version dev, view source on GitHub')
+    const build = wrapper.get('a.app-version')
+    expect(build.text()).toBe('build: dev')
+    expect(build.attributes('href')).toBe('https://github.com/davidski/receipt-box')
+    expect(build.attributes('aria-label')).toBe('Build dev, view source on GitHub')
   })
 })
