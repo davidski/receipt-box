@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { AskEvent } from '~/utils/ask'
 
-type ToolPart = { type: 'dynamic-tool', toolName: string, toolCallId: string, state: 'output-available', input: Record<string, unknown>, output: { rows: number, truncated: boolean, error?: string } }
+type ToolPart = { type: 'dynamic-tool', toolName: string, toolCallId: string, state: 'output-available', input: Record<string, unknown>, output: { rows: number, truncated: boolean, items?: string[], error?: string } }
 type TextPart = { type: 'text', text: string }
 type Message = { id: string, role: 'user' | 'assistant', parts: Array<TextPart | ToolPart> }
 type Status = 'ready' | 'submitted' | 'streaming' | 'error'
@@ -37,7 +37,12 @@ let controller: AbortController | null = null
 
 const busy = computed(() => status.value === 'submitted' || status.value === 'streaming')
 const textOf = (message: Message) => message.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('')
-const itemNames = (message: Message) => message.parts.flatMap(part => part.type === 'dynamic-tool' && typeof part.input.item === 'string' ? [part.input.item] : [])
+// Item names the server found in each tool result; older tool events without `items` fall back to price_history's item argument.
+const itemNames = (message: Message) => message.parts.flatMap((part) => {
+  if (part.type !== 'dynamic-tool') return []
+  if (Array.isArray(part.output.items)) return part.output.items.filter(name => typeof name === 'string')
+  return part.toolName === 'price_history' && typeof part.input.item === 'string' ? [part.input.item] : []
+})
 const toolText = (part: ToolPart) => `Ran ${part.toolName}`
 const toolSuffix = (part: ToolPart) => part.output.error ? 'failed' : `${part.output.rows} ${part.output.rows === 1 ? 'row' : 'rows'}${part.output.truncated ? ' (truncated)' : ''}`
 
@@ -53,7 +58,7 @@ function apply(event: AskEvent, assistant: Message) {
       toolCallId: `${assistant.id}-${assistant.parts.length}`,
       state: 'output-available',
       input: event.args ?? {},
-      output: { rows: event.rows, truncated: event.truncated, error: event.error }
+      output: { rows: event.rows, truncated: event.truncated, items: event.items, error: event.error }
     })
   }
 }

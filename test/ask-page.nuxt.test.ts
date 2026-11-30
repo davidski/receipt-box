@@ -152,6 +152,34 @@ describe('Ask page chat', () => {
     expect(link.attributes('href')).toBe(itemPath('Whole Milk'))
   })
 
+  it('links item names from a tool event\'s items, and falls back to price_history args without them', async () => {
+    respond = () => sse(
+      ['tool', { name: 'price_anomalies', args: { start: null, end: null }, rows: 1, truncated: false, items: ['Free Range Eggs'] }],
+      ['tool', { name: 'search_items', args: { query: 'x', item: 'Ignored Arg' }, rows: 0, truncated: false }],
+      ['tool', { name: 'price_history', args: { item: 'Whole Milk' }, rows: 1, truncated: false }],
+      ['text', { delta: 'Free range eggs and whole milk and ignored arg.' }],
+      ['done', {}]
+    )
+    const wrapper = await mountAsk()
+    await ask(wrapper, 'Which?')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('ignored arg.'))
+    const links = wrapper.findAll('a[href^="/items/"]')
+    expect(links.map(link => link.text())).toEqual(['Free range eggs', 'whole milk'])
+    expect(links.map(link => link.attributes('href'))).toEqual([itemPath('Free Range Eggs'), itemPath('Whole Milk')])
+  })
+
+  it('an empty items list on a price_history event links nothing', async () => {
+    respond = () => sse(
+      ['tool', { name: 'price_history', args: { item: 'Whole Milk' }, rows: 0, truncated: false, items: [] }],
+      ['text', { delta: 'Whole milk is unknown.' }],
+      ['done', {}]
+    )
+    const wrapper = await mountAsk()
+    await ask(wrapper, 'Milk?')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('unknown.'))
+    expect(wrapper.find('a[href^="/items/"]').exists()).toBe(false)
+  })
+
   it('shows the SQL of a run_sql row once expanded', async () => {
     respond = () => sse(['tool', { name: 'run_sql', args: { query: 'select 1 as one' }, rows: 1, truncated: false }], ['done', {}])
     const wrapper = await mountAsk()

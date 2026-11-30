@@ -3,7 +3,7 @@ import { readSse } from './sse.ts'
 
 export type AskEvent =
   | { type: 'text', delta: string }
-  | { type: 'tool', name: string, args: Record<string, unknown>, rows: number, truncated: boolean, error?: string }
+  | { type: 'tool', name: string, args: Record<string, unknown>, rows: number, truncated: boolean, items?: string[], error?: string }
   | { type: 'done' }
   | { type: 'error', message: string }
 
