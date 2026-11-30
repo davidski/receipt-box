@@ -44,7 +44,7 @@ async function logout() {
       </ULink>
     </div>
 
-    <nav class="flex gap-[0.3125rem] rounded-full p-[0.3125rem] [background:var(--surface)] [border:1px_solid_var(--line)] max-[900.01px]:hidden" aria-label="Main navigation">
+    <nav class="flex flex-wrap gap-[0.3125rem] rounded-full p-[0.3125rem] [background:var(--surface)] [border:1px_solid_var(--line)] max-[900.01px]:hidden" aria-label="Main navigation">
       <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-current="isActive(link.to) ? 'page' : undefined" class="flex items-center gap-1.5 min-h-[2.625rem] px-4.5 rounded-full text-(--muted) text-sm font-[650] no-underline aria-[current=page]:bg-(--accent-soft) aria-[current=page]:text-(--accent-strong)">
         <UIcon :name="link.icon" aria-hidden="true" />{{ link.label }}
       </NuxtLink>

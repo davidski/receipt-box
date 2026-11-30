@@ -33,6 +33,24 @@ describe('App header recipe navigation', () => {
   })
 })
 
+describe('App header at large text sizes', () => {
+  async function headerNav() {
+    const wrapper = await mountSuspended(AppHeader, { route: '/' })
+    mounted.push(wrapper)
+    await flushPromises()
+    return wrapper.get('header nav')
+  }
+
+  it('lets the header navigation wrap its links instead of overflowing the header', async () => {
+    expect((await headerNav()).classes()).toContain('flex-wrap')
+  })
+
+  it('keeps a visible text label on every header navigation link', async () => {
+    const nav = await headerNav()
+    expect(nav.findAll('a').map(a => a.text())).toEqual(['Receipts', 'Highlights', 'Recipes', 'Manage'])
+  })
+})
+
 describe('App header version', () => {
   it('shows the build version linking to the GitHub repository', async () => {
     const wrapper = await mountSuspended(AppHeader, { route: '/' })
