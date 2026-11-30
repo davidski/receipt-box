@@ -7,7 +7,8 @@ export default defineEventHandler(async (event) => {
   const item = typeof body?.item === 'string' ? body.item.trim() : ''
   if (!item || item.length > 200) throw createError({ statusCode: 400, statusMessage: 'A valid item name is required' })
   const config = aiConfig()
-  if (!config) return { category: null }
+  // available: false tells clients AI is off, so they don't report "no suggestion" for every item.
+  if (!config) return { category: null, available: false }
 
   const sql = db()
   const [categoryRows, examples] = await Promise.all([

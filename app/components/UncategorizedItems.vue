@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { UncategorizedGroup } from '../../shared/utils/uncategorized-groups'
+import { maxCategorizeItems, type UncategorizedGroup } from '../../shared/utils/uncategorized-groups'
 
 const props = defineProps<{ categories: string[] }>()
 const emit = defineEmits<{ saved: [], count: [number] }>()
@@ -46,10 +46,10 @@ async function suggest(group: UncategorizedGroup) {
   state.requested = true
   state.suggesting = true
   try {
-    const { category } = await $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item: group.variants[0]!.name } })
+    const { category, available } = await $fetch<{ category: string | null, available?: boolean }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item: group.variants[0]!.name } })
     if (state.category) return
     if (category) Object.assign(state, { category, source: 'ai' })
-    else state.noSuggestion = true
+    else state.noSuggestion = available !== false
   } catch {
     // No suggestion is shown; the category can still be chosen by hand.
   } finally {
@@ -71,8 +71,8 @@ async function save(group: UncategorizedGroup) {
   state.error = ''
   notice.value = ''
   try {
-    await $fetch(apiUrl('/items/categorize'), { method: 'POST', body: { items, category: state.category } })
-    notice.value = `Set ${items.length} ${items.length === 1 ? 'name' : 'names'} to ${state.category}.`
+    const { items: saved } = await $fetch<{ items: number }>(apiUrl('/items/categorize'), { method: 'POST', body: { items, category: state.category } })
+    notice.value = `Set ${saved} ${saved === 1 ? 'name' : 'names'} to ${state.category}.`
     await refresh()
     emit('saved')
   } catch (error) {
@@ -119,13 +119,13 @@ async function save(group: UncategorizedGroup) {
               />
             </div>
             <div class="p-[0.875rem_1.0625rem] border-t border-line">
-              <UFormField label="Category" :help="states[keyOf(group)]!.source === 'match' ? `Suggested from “${group.suggestion?.from}”` : states[keyOf(group)]!.source === 'ai' ? 'Suggested by AI' : states[keyOf(group)]!.suggesting ? 'Suggesting…' : states[keyOf(group)]!.noSuggestion ? 'No suggestion found' : undefined" :error="states[keyOf(group)]!.error || undefined">
+              <UFormField label="Category" :help="states[keyOf(group)]!.source === 'match' ? `Suggested from “${group.suggestion?.from}”` : states[keyOf(group)]!.source === 'ai' ? 'Suggested by AI' : states[keyOf(group)]!.suggesting ? 'Suggesting…' : states[keyOf(group)]!.noSuggestion ? 'No suggestion found' : undefined" :error="states[keyOf(group)]!.error || (selectedNames(group).length > maxCategorizeItems ? `Untick names to save at most ${maxCategorizeItems} at once.` : undefined)">
                 <!-- Save shares the input's row so the hint and error below never shift it. -->
                 <div class="flex items-center gap-3 max-sm:flex-col max-sm:items-stretch">
                   <div class="min-w-0 flex-1">
                     <CategoryInput v-model="states[keyOf(group)]!.category" :aria-label="`Category for ${group.id}`" :items="props.categories" @change="states[keyOf(group)]!.source = null" />
                   </div>
-                  <UButton type="button" :label="`Save ${selectedNames(group).length}`" icon="i-lucide-check" :loading="states[keyOf(group)]!.busy" :disabled="!states[keyOf(group)]!.category || !selectedNames(group).length" @click="save(group)" />
+                  <UButton type="button" :label="`Save ${selectedNames(group).length}`" icon="i-lucide-check" :loading="states[keyOf(group)]!.busy" :disabled="!states[keyOf(group)]!.category || !selectedNames(group).length || selectedNames(group).length > maxCategorizeItems" @click="save(group)" />
                 </div>
               </UFormField>
             </div>

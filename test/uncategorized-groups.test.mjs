@@ -9,6 +9,7 @@ describe('uncategorized item groups', () => {
   test('product keys drop purchase noise, digits, punctuation and plurals', () => {
     assert.equal(productKey('365 Organic Large Brown Eggs 12 ct'), 'brown egg')
     assert.equal(productKey('Justin’s peanut butter - packet'), 'justin s peanut butter')
+    assert.equal(productKey("Justin's"), productKey('Justin’s'))
     assert.equal(productKey('Grass'), 'grass')
     assert.equal(productKey('365 organic'), '')
   })
@@ -55,5 +56,11 @@ describe('uncategorized item groups', () => {
     const groups = groupUncategorizedItems([item('Milk', 9, 'Dairy'), item('Organic milk', 2, 'Dairy'), item('Tofu', 3)])
     assert.deepEqual(groups, [{ id: 'Tofu', variants: [{ name: 'Tofu', uses: 3 }], uses: 3, suggestion: null }])
     assert.deepEqual(groupUncategorizedItems([]), [])
+  })
+
+  test('a categorized name votes but never links two unrelated uncategorized names', () => {
+    const groups = groupUncategorizedItems([item('Peanut butter', 3), item('Peanut butter cups', 1, 'Snacks'), item('Butter cups', 2)])
+    assert.deepEqual(groups.map(names), [['Peanut butter'], ['Butter cups']])
+    assert.deepEqual(groups.map(group => group.suggestion?.category), ['Snacks', 'Snacks'])
   })
 })

@@ -13,16 +13,17 @@ export type UncategorizedGroup = {
 }
 
 // Words that describe the purchase, not the product; stripping them lets "365 organic large brown eggs" meet "Brown eggs".
-const noiseWords = new Set(['365', 'o', 'organic', 'organics', 'fresh', 'large', 'medium', 'small', 'big', 'mini', 'extra', 'raw', 'original', 'natural', 'salted', 'unsalted', 'pack', 'packet', 'oz', 'lb', 'lbs', 'ct', 'pk', 'g', 'kg', 'ml', 'l'])
+const noiseWords = new Set(['o', 'organic', 'organics', 'fresh', 'large', 'medium', 'small', 'big', 'mini', 'extra', 'raw', 'original', 'natural', 'salted', 'unsalted', 'pack', 'packet', 'oz', 'lb', 'lbs', 'ct', 'pk', 'g', 'kg', 'ml', 'l'])
 
 // Tuned on the real item list: lower values chain unrelated products (canned + cherry tomatoes), higher ones miss spelling variants.
 export const groupSimilarity = 0.6
+// One save writes at most this many names, keeping the item-write lock short.
+export const maxCategorizeItems = 100
 
 export function productKey(name: string) {
   return name
     .normalize('NFKC')
     .toLocaleLowerCase('en-US')
-    .replaceAll(/[‘’ʼ]/g, "'")
     .replaceAll(/[^\p{L}\s]+/gu, ' ')
     .split(/\s+/)
     .filter(word => word && !noiseWords.has(word))
@@ -52,47 +53,46 @@ export function trigramSimilarity(left: string, right: string) {
 }
 
 export function groupUncategorizedItems(items: CategoryItemSummary[]): UncategorizedGroup[] {
-  const parents = items.map((_, index) => index)
+  const open = items.filter(item => !item.category)
+  const categorized = items.filter(item => item.category)
+  const parents = open.map((_, index) => index)
   const find = (index: number): number => parents[index] === index ? index : (parents[index] = find(parents[index]!))
-  const union = (left: number, right: number) => { parents[find(left)] = find(right) }
-  const grams = items.map(item => trigrams(productKey(item.name)))
-  const foods = new Map<string, number>()
+  const grams = open.map(item => trigrams(productKey(item.name)))
+  const related = (index: number, item: CategoryItemSummary, itemGrams: Set<string>) =>
+    Boolean(item.foodId && item.foodId === open[index]!.foodId) || setSimilarity(grams[index]!, itemGrams) >= groupSimilarity
 
+  // Only uncategorized names link groups; a categorized name joining two would chain unrelated products into one save.
   // ponytail: O(n²) pair scan, fine for a household's ~1.3k names; use a pg_trgm index if names reach tens of thousands.
-  for (let left = 0; left < items.length; left += 1) {
-    const food = items[left]!.foodId
-    if (food) {
-      if (foods.has(food)) union(left, foods.get(food)!)
-      else foods.set(food, left)
-    }
-    for (let right = left + 1; right < items.length; right += 1) {
-      if (items[left]!.category && items[right]!.category) continue
-      if (setSimilarity(grams[left]!, grams[right]!) >= groupSimilarity) union(left, right)
+  for (let left = 0; left < open.length; left += 1) {
+    for (let right = left + 1; right < open.length; right += 1) {
+      if (related(left, open[right]!, grams[right]!)) parents[find(left)] = find(right)
     }
   }
 
   const members = new Map<number, CategoryItemSummary[]>()
-  items.forEach((item, index) => {
-    const root = find(index)
-    members.set(root, [...(members.get(root) ?? []), item])
-  })
+  open.forEach((item, index) => members.set(find(index), [...(members.get(find(index)) ?? []), item]))
 
-  const groups: UncategorizedGroup[] = []
-  for (const group of members.values()) {
-    const variants = group.filter(item => !item.category).sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
-    if (!variants.length) continue
-    const votes = new Map<string, { uses: number, from: string }>()
-    for (const item of group.filter(member => member.category).sort((a, b) => b.uses - a.uses)) {
-      const vote = votes.get(item.category!)
-      votes.set(item.category!, { uses: (vote?.uses ?? 0) + item.uses, from: vote?.from ?? item.name })
+  // Categorized names only vote: each counts once for every group holding a name it resembles.
+  const votes = new Map<number, Map<string, { uses: number, from: string }>>()
+  for (const item of [...categorized].sort((a, b) => b.uses - a.uses)) {
+    const itemGrams = trigrams(productKey(item.name))
+    const roots = new Set(open.map((_, index) => index).filter(index => related(index, item, itemGrams)).map(find))
+    for (const root of roots) {
+      const tally = votes.get(root) ?? new Map<string, { uses: number, from: string }>()
+      const vote = tally.get(item.category!)
+      tally.set(item.category!, { uses: (vote?.uses ?? 0) + item.uses, from: vote?.from ?? item.name })
+      votes.set(root, tally)
     }
-    const best = [...votes].sort((a, b) => b[1].uses - a[1].uses)[0]
-    groups.push({
+  }
+
+  return [...members].map(([root, group]) => {
+    const variants = group.sort((a, b) => b.uses - a.uses || a.name.localeCompare(b.name))
+    const best = [...(votes.get(root) ?? [])].sort((a, b) => b[1].uses - a[1].uses)[0]
+    return {
       id: variants[0]!.name,
       variants: variants.map(({ name, uses }) => ({ name, uses })),
       uses: variants.reduce((total, item) => total + item.uses, 0),
       suggestion: best ? { category: best[0], from: best[1].from } : null
-    })
-  }
-  return groups.sort((a, b) => b.uses - a.uses || a.id.localeCompare(b.id))
+    }
+  }).sort((a, b) => b.uses - a.uses || a.id.localeCompare(b.id))
 }

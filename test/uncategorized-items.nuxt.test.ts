@@ -188,3 +188,31 @@ it('offers a retry when loading fails', async () => {
   await flushPromises()
   expect(groupItems(wrapper)).toHaveLength(2)
 })
+
+it('says nothing when AI is not configured', async () => {
+  suggestReply = () => ({ category: null, available: false })
+  const wrapper = await mount()
+  await flushPromises()
+  const cheese = groupItems(wrapper)[1]!
+  expect(cheese.text()).not.toContain('No suggestion found')
+  expect(cheese.text()).not.toContain('Suggesting…')
+})
+
+it('reports how many names the server actually saved', async () => {
+  registerEndpoint('/api/items/categorize', { method: 'POST', handler: () => ({ category: 'Vegetables', items: 1, skipped: 2 }) })
+  const wrapper = await mount()
+  await button(groupItems(wrapper)[0]!, 'Save 3')!.trigger('click')
+  await vi.waitFor(() => expect(wrapper.text()).toContain('Set 1 name to Vegetables.'))
+})
+
+it('blocks saving more than 100 names at once until some are unticked', async () => {
+  const variants = Array.from({ length: 101 }, (_, index) => ({ name: `Bean ${index}`, uses: 1 }))
+  groups = [{ id: 'Bean 0', variants, uses: 101, suggestion: { category: 'Vegetables', from: 'Beans' } }]
+  const wrapper = await mount()
+  const group = groupItems(wrapper)[0]!
+  expect(button(group, 'Save 101')!.attributes('disabled')).toBeDefined()
+  expect(group.text()).toContain('Untick names to save at most 100 at once.')
+  await group.findAll('input[type="checkbox"]')[100]!.setValue(false)
+  expect(button(group, 'Save 100')!.attributes('disabled')).toBeUndefined()
+  expect(group.text()).not.toContain('Untick names')
+})

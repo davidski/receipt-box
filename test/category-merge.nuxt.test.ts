@@ -51,6 +51,7 @@ let categoryRequests: Record<string, unknown>[]
 let managedCategories: Array<{ id: string, name: string, itemCount: number, entryCount: number }>
 let failResolution = false
 let duplicateFetches: number
+let categorizeSaves: number
 let preferenceSaves: unknown[]
 let failPreferenceSave: boolean
 beforeEach(() => {
@@ -107,6 +108,9 @@ beforeEach(() => {
   } })
   registerEndpoint('/api/items/duplicates', () => { duplicateFetches++; return { items: [{ name: 'Soy milk', uses: 2, category: 'Dairy' }], groups: [], hiddenGroups: [] } })
   registerEndpoint('/api/items/dimensions', () => [])
+  categorizeSaves = 0
+  registerEndpoint('/api/items/categorize', { method: 'POST', handler: () => { categorizeSaves++; return { category: 'Dairy', items: 1, skipped: 0 } } })
+  registerEndpoint('/api/categories/suggest', { method: 'POST', handler: () => ({ category: null }) })
   registerEndpoint('/api/items/uncategorized', () => ({ groups: [{ id: 'Tofu', variants: [{ name: 'Tofu', uses: 1 }], uses: 1, suggestion: null }], uncategorizedNames: 3 }))
   registerEndpoint('/api/items/rename', { method: 'PATCH', handler: async event => {
     const body = await readBody(event)
@@ -275,6 +279,12 @@ it('fetches duplicate item suggestions only once the Duplicates tab is opened', 
   expect(items.find('[data-testid="uncategorized-items"]').exists()).toBe(true)
   expect(items.find('form[data-testid="item-history-editor"]').exists()).toBe(false)
   await vi.waitFor(() => expect(items.get('[data-tab="categorize"]').text()).toBe('Categorize 3'))
+  // Saving a group refreshes categories but must not start the duplicate check nobody opened.
+  await items.get('[data-testid="uncategorized-group"] select').setValue('Dairy')
+  await items.findAll('[data-testid="uncategorized-group"] button').find(button => button.text() === 'Save 1')!.trigger('click')
+  await vi.waitFor(() => expect(categorizeSaves).toBe(1))
+  await flushPromises()
+  expect(duplicateFetches).toBe(0)
 
   await items.get('[data-tab="duplicates"]').trigger('click')
   await vi.waitFor(() => expect(duplicateFetches).toBe(1))

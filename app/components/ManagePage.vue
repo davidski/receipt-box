@@ -909,8 +909,11 @@ async function exportXlsx() {
     <!-- Rename and merge results show above whichever tab is open. -->
     <UAlert v-if="itemMergeError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="itemMergeError" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
     <UAlert v-if="itemMergeNotice" color="success" variant="soft" icon="i-lucide-circle-check" :description="itemMergeNotice" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
-    <UncategorizedItems v-if="itemTab === 'categorize'" :categories="(categories || []).map(category => category.name)" @saved="refreshCategories(); refreshDuplicateItems()" @count="uncategorizedCount = $event" />
-    <UCard v-else-if="itemTab === 'history'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <!-- KeepAlive keeps unsaved ticks and picks, and avoids repeat AI calls, when switching tabs. -->
+    <KeepAlive>
+      <UncategorizedItems v-if="itemTab === 'categorize'" :categories="(categories || []).map(category => category.name)" @saved="refreshCategories(); if (duplicateItemsStatus !== 'idle') refreshDuplicateItems()" @count="uncategorizedCount = $event" />
+    </KeepAlive>
+    <UCard v-if="itemTab === 'history'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-package-search" /></div>
       <div>
         <h2 class="text-heading">Edit item history</h2>
@@ -995,7 +998,7 @@ async function exportXlsx() {
       </div>
     </UCard>
 
-    <UCard v-else class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <UCard v-if="itemTab === 'duplicates'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-copy-check" /></div>
       <div>
         <h2 class="text-heading">Review likely duplicate names</h2>

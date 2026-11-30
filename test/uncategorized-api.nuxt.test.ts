@@ -1,16 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as h3 from 'h3'
 
-const mock = vi.hoisted(() => ({ rows: [] as unknown[], writes: [] as [string, string | null][], failOn: '' }))
+const mock = vi.hoisted(() => ({ rows: [] as unknown[], queries: 0 }))
 vi.mock('../server/utils/db', () => ({
-  db: () => Object.assign(() => Promise.resolve(mock.rows), { begin: (work: (tx: unknown) => Promise<unknown>) => work('tx') })
-}))
-vi.mock('../server/utils/category-query', () => ({
-  setItemCategory: vi.fn(async (tx: string, item: string, category: string | null) => {
-    expect(tx).toBe('tx')
-    if (item === mock.failOn) throw new Error('write failed')
-    mock.writes.push([item, category])
-  })
+  db: () => Object.assign(() => { mock.queries++; return Promise.resolve(mock.rows) }, { begin: () => { mock.queries++ } })
 }))
 
 vi.stubGlobal('defineEventHandler', h3.defineEventHandler)
@@ -26,21 +19,11 @@ const event = (body: unknown) => {
 
 beforeEach(() => {
   mock.rows = []
-  mock.writes = []
-  mock.failOn = ''
+  mock.queries = 0
 })
 
+// Writes are covered on real Postgres in uncategorized-postgres.nuxt.test.ts; these reject bad input before any query.
 describe('POST /api/items/categorize', () => {
-  it('writes the category to every distinct trimmed name in one transaction', async () => {
-    expect(await categorize(event({ items: [' Beets ', 'Organic beets', 'Beets', '', 7], category: ' Vegetables ' }))).toEqual({ category: 'Vegetables', items: 2 })
-    expect(mock.writes).toEqual([['Beets', 'Vegetables'], ['Organic beets', 'Vegetables']])
-  })
-
-  it('accepts 100 names', async () => {
-    const items = Array.from({ length: 100 }, (_, index) => `Item ${index}`)
-    expect(await categorize(event({ items, category: 'Pantry' }))).toEqual({ category: 'Pantry', items: 100 })
-  })
-
   it.each([
     [{ items: ['Beets'] }, 'A category is required'],
     [{ items: ['Beets'], category: null }, 'A category is required'],
@@ -48,16 +31,13 @@ describe('POST /api/items/categorize', () => {
     [{ items: ['Beets'], category: 4 }, 'Category must be a string or null'],
     [{ items: [], category: 'Fruit' }, 'Choose at least one item'],
     [{ items: 'Beets', category: 'Fruit' }, 'Choose at least one item'],
-    [{ items: Array.from({ length: 101 }, (_, index) => `Item ${index}`), category: 'Fruit' }, 'Too many items were selected']
+    [{ items: Array.from({ length: 101 }, (_, index) => `Item ${index}`), category: 'Fruit' }, 'Too many items were selected'],
+    [{ items: ['x'.repeat(201)], category: 'Fruit' }, 'An item name is too long']
   ])('rejects %j', async (body, message) => {
     await expect(categorize(event(body))).rejects.toMatchObject({ statusCode: 400, statusMessage: message })
-    expect(mock.writes).toEqual([])
+    expect(mock.queries).toBe(0)
   })
 
-  it('propagates a failed write so the transaction rolls back', async () => {
-    mock.failOn = 'Organic beets'
-    await expect(categorize(event({ items: ['Beets', 'Organic beets'], category: 'Vegetables' }))).rejects.toThrow('write failed')
-  })
 })
 
 describe('GET /api/items/uncategorized', () => {

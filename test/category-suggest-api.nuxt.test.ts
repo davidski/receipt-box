@@ -49,7 +49,7 @@ describe('POST /api/categories/suggest', () => {
 
   it('returns null without querying when AI is not configured', async () => {
     delete process.env.AI_API_KEY
-    expect(await suggest(event({ item: 'Yogurt' }))).toEqual({ category: null })
+    expect(await suggest(event({ item: 'Yogurt' }))).toEqual({ category: null, available: false })
     expect(mock.queries).toBe(0)
     expect(fetchMock).not.toHaveBeenCalled()
   })
