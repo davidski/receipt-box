@@ -7,7 +7,14 @@ type Message = { id: string, role: 'user' | 'assistant', parts: Array<TextPart |
 type Status = 'ready' | 'submitted' | 'streaming' | 'error'
 
 const storageKey = 'receipt-box:ask'
-const starters = ['Price anomalies this year', 'Where am I overpaying vs other stores?', 'Why did spending go up last month?']
+const starters = [
+  'Which groceries cost unusually more this year?',
+  'Where am I overpaying compared with other stores?',
+  'Why did my spending change last month?',
+  'How have egg prices changed?',
+  'How much did I spend each month this year?',
+  'Which items did I spend the most on this month?'
+]
 
 const { apiUrl } = useApi()
 const { enabled, pending } = useAskConfig()
@@ -132,22 +139,32 @@ onBeforeUnmount(stop)
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
-    <div class="flex items-center justify-between gap-3">
-      <h1 class="m-0 text-title font-semibold">Ask</h1>
+  <div class="ask-page mx-auto flex min-h-0 w-full max-w-300 flex-col">
+    <header class="page-heading my-[0.9375rem] mb-8 flex shrink-0 items-end justify-between gap-3">
+      <h1 class="leading-[1.04] text-display">Ask</h1>
       <UButton v-if="messages.length" icon="i-lucide-square-pen" label="New chat" color="neutral" variant="outline" @click="clear" />
-    </div>
+    </header>
 
     <UAlert v-if="!pending && !enabled" color="neutral" variant="subtle" icon="i-lucide-message-circle-off" title="Ask is not available" description="An AI provider has not been configured for this server." />
 
     <template v-else-if="enabled">
-      <div v-if="!messages.length" class="flex flex-col items-start gap-2">
-        <p class="m-0 text-muted">Ask about your receipts and prices.</p>
-        <UButton v-for="starter in starters" :key="starter" :label="starter" color="neutral" variant="subtle" @click="send(starter)" />
+      <div v-if="!messages.length" class="flex min-h-0 flex-1 flex-col items-start gap-2 overflow-y-auto p-1.5">
+        <div class="grid w-full auto-rows-24 grid-cols-2 gap-2 sm:auto-rows-[4.5rem]">
+          <UButton
+            v-for="starter in starters"
+            :key="starter"
+            color="neutral"
+            variant="subtle"
+            class="min-w-0 justify-center text-center"
+            @click="send(starter)"
+          >
+            {{ starter }}
+          </UButton>
+        </div>
       </div>
 
       <!-- UChatMessages sizes its last message from its nearest scrolling ancestor, so give it a bounded one. -->
-      <div v-else class="max-h-[calc(100dvh-24rem)] min-h-64 overflow-y-auto">
+      <div v-else class="min-h-0 flex-1 overflow-y-auto p-1.5">
         <UChatMessages :messages="messages as any" :status="status" :should-auto-scroll="true">
           <template #content="{ message }">
             <div class="flex flex-col gap-2">
@@ -171,9 +188,40 @@ onBeforeUnmount(stop)
 
       <UAlert v-if="status === 'error'" color="error" variant="subtle" icon="i-lucide-circle-alert" title="Something went wrong" :description="errorMessage" />
 
-      <UChatPrompt v-model="input" placeholder="Ask about your receipts…" :error="status === 'error' ? new Error(errorMessage) : undefined" @submit="send(input)">
+      <UChatPrompt
+        v-model="input"
+        class="shrink-0 bg-default ring ring-default"
+        variant="naked"
+        :autofocus="false"
+        :maxrows="5"
+        :ui="{ base: 'px-3 focus:outline-none focus-visible:outline-solid! focus-visible:outline-2! focus:border-(--line-control)' }"
+        aria-label="Ask about your receipts"
+        placeholder="Ask about your receipts…"
+        :error="status === 'error' ? new Error(errorMessage) : undefined"
+        @submit="send(input)"
+      >
         <UChatPromptSubmit :status="status" @stop="stop" @reload="retry" />
       </UChatPrompt>
     </template>
   </div>
 </template>
+
+<style scoped>
+/* Let the header take its actual height and keep the existing mobile navigation clearance. */
+:global(div:has(> main > .ask-page)) {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100dvh;
+}
+
+:global(main:has(> .ask-page)) {
+  display: flex;
+  min-height: 0;
+}
+
+@media (width > 900.01px) {
+  :global(main:has(> .ask-page)) {
+    padding-bottom: 1rem;
+  }
+}
+</style>
