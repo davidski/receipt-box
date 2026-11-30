@@ -416,7 +416,7 @@ function loadReceipt(receipt: EditableReceipt) {
   form.location = receipt.location
   form.lines = receipt.entries.map(lineFromEntry)
   if (!form.lines.length) form.lines = [blankLine()]
-  // ponytail: one model call per uncategorized line; batch the endpoint if old receipts get large
+  // ponytail: one model call per distinct uncategorized item; batch the endpoint if old receipts get large
   for (const line of form.lines) if (!line.category) void suggestCategory(line)
   currentReceiptId.value = receipt.id
   allowDateChange.value = false
@@ -948,6 +948,19 @@ function changeCategory(line: ReceiptLine, category: string | null) {
 }
 
 let categoriesReady: Promise<void> = Promise.resolve()
+// One request per distinct item name, shared by duplicate lines; failures are dropped so they can retry.
+const categorySuggestionRequests = new Map<string, Promise<{ category: string | null }>>()
+
+function requestCategorySuggestion(item: string) {
+  const key = categoryKey(item)
+  let pending = categorySuggestionRequests.get(key)
+  if (!pending) {
+    pending = $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item } })
+    pending.catch(() => categorySuggestionRequests.delete(key))
+    categorySuggestionRequests.set(key, pending)
+  }
+  return pending
+}
 
 async function suggestCategory(line: ReceiptLine) {
   const item = line.item.trim()
@@ -955,7 +968,7 @@ async function suggestCategory(line: ReceiptLine) {
   line.categorySuggestion = null
   if (!item || line.category || line.categoryChanged) return
   try {
-    const result = await $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item } })
+    const result = await requestCategorySuggestion(item)
     await categoriesReady
     if (request !== line.categoryRequest || item !== line.item.trim() || line.category || line.categoryChanged) return
     const category = result.category

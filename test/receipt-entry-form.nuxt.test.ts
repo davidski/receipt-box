@@ -877,6 +877,45 @@ describe('receipt item entry interactions', () => {
     wrapper.unmount()
   })
 
+  it('requests one suggestion per distinct item and shares it across duplicate lines', async () => {
+    suggestedCategory = 'Beverages'
+    matchingReceipt = receipt()
+    const soymilk = { ...matchingReceipt.entries[0]!, item: 'Soymilk', category: null }
+    matchingReceipt.entries = [soymilk, { ...soymilk, id: 'entry-2', item: ' soymilk ' }]
+    const wrapper = await mountForm('Test Store', 'receipt-1')
+    await flushPromises()
+
+    expect(categorySuggestionCalls).toBe(1)
+    expect(wrapper.findAll('[data-category-suggestion]').map(button => button.text())).toEqual(['Use Beverages', 'Use Beverages'])
+    wrapper.unmount()
+  })
+
+  it('retries a failed suggestion request for the same item', async () => {
+    categorySuggestionPromise = Promise.reject(new Error('offline'))
+    categorySuggestionPromise.catch(() => {})
+    const wrapper = await mountForm()
+    const itemMenu = wrapper.findAllComponents(UInputMenu)[1]!
+    await wrapper.get('[data-line-item]').setValue('Coffee')
+    itemMenu.vm.$emit('create', 'Coffee')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.get('[data-confirm-item]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-category-suggestion]').exists()).toBe(false)
+
+    categorySuggestionPromise = null
+    suggestedCategory = 'Beverages'
+    await wrapper.get('[data-line-item]').setValue('Coffee ')
+    await wrapper.get('[data-line-item]').setValue('Coffee')
+    itemMenu.vm.$emit('create', 'Coffee')
+    await vi.advanceTimersByTimeAsync(0)
+    await wrapper.get('[data-confirm-item]').trigger('click')
+    await flushPromises()
+
+    expect(categorySuggestionCalls).toBe(2)
+    expect(wrapper.get('[data-category-suggestion]').text()).toBe('Use Beverages')
+    wrapper.unmount()
+  })
+
   it('keeps a manual collapse while an AI category suggestion is pending', async () => {
     categorySuggestionPromise = new Promise(resolve => { resolveCategorySuggestion = resolve })
     const wrapper = await mountForm()
