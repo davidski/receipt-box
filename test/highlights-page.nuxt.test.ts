@@ -278,11 +278,14 @@ describe('Highlights page', () => {
       expect(marks).toHaveLength(3)
       expect(readout(wrapper).text()).toBe('')
       expect(marks.map(mark => mark.attributes('tabindex'))).toEqual(['0', '0', '0'])
-      expect(marks[0]!.attributes('aria-label')).toBe('July 2026: index 100.0, 3 matched items')
+      // July is the base month, so it reads "Base month" even though this fixture gives it a count of 3.
+      expect(marks[0]!.attributes('aria-label')).toBe('July 2026: index 100.0, Base month')
 
       await marks[0]!.trigger('pointerenter')
       expect(readout(wrapper).text()).toContain('100.0')
       expect(readout(wrapper).text()).toContain('July 2026')
+      expect(readout(wrapper).text()).toContain('Base month')
+      expect(readout(wrapper).text()).not.toContain('matched')
 
       await marks[1]!.trigger('focus')
       expect(readout(wrapper).text()).toContain('103.2')
@@ -296,6 +299,36 @@ describe('Highlights page', () => {
       expect(readout(wrapper).text()).toContain('July 2026')
       await marks[1]!.trigger('keydown', { key: ' ' })
       expect(readout(wrapper).text()).toContain('September 2026')
+    })
+
+    it('reads the base month as "Base month" in the readout and aria-label, and keeps counts for later months', async () => {
+      // Real data gives the base month matchedItems: 0 (there is no earlier month to match), so use that shape here.
+      reply = () => ({
+        ...highlights(months),
+        priceIndex: [
+          { month: '2026-07-01', value: 100, matchedItems: 0 },
+          { month: '2026-08-01', value: 101.5, matchedItems: 1 },
+          { month: '2026-09-01', value: 103.2, matchedItems: 4 }
+        ]
+      })
+      const wrapper = await mountPage()
+      const marks = indexMarks(wrapper)
+      expect(marks.map(mark => mark.attributes('aria-label'))).toEqual([
+        'July 2026: index 100.0, Base month',
+        'August 2026: index 101.5, 1 matched item',
+        'September 2026: index 103.2, 4 matched items'
+      ])
+
+      await marks[0]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('Base month')
+      expect(readout(wrapper).text()).not.toContain('0 matched')
+
+      await marks[1]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('1 matched item')
+      expect(readout(wrapper).text()).not.toContain('Base month')
+
+      await marks[2]!.trigger('focus')
+      expect(readout(wrapper).text()).toContain('4 matched items')
     })
 
     it('dismisses the index readout with Escape, ignores other keys, and clears it when the period changes', async () => {

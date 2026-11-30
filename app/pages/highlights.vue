@@ -247,6 +247,7 @@ const priceIndexChart = computed(() => {
   const labelEvery = Math.max(Math.ceil(points.length / 6), Math.ceil(minLabelGap / xStep))
   const positioned = points.map((point, index) => ({
     ...point,
+    base: index === 0,
     x: plot.left + (index / (points.length - 1)) * xRange,
     y: point.value === null ? null : plot.top + ((max - point.value) / (max - min)) * yRange,
     showLabel: index === 0 || index === points.length - 1 || (index % labelEvery === 0 && (points.length - 1 - index) * xStep >= minLabelGap)
@@ -267,6 +268,12 @@ const priceIndexChart = computed(() => {
 })
 
 const selectedIndexPoint = computed(() => priceIndexChart.value?.positioned.find(point => point.month === selectedIndexMonth.value && point.value !== null) || null)
+
+// The first point is the base month (value 100). It has no earlier month to match, so its matchedItems is 0 by design and is not shown as a count.
+function matchedItemsText(point: { base: boolean, matchedItems: number }) {
+  if (point.base) return 'Base month'
+  return `${point.matchedItems} matched ${point.matchedItems === 1 ? 'item' : 'items'}`
+}
 
 const priceIndexSummary = computed(() => {
   const points = (data.value?.priceIndex || []).filter((point): point is typeof point & { value: number } => point.value !== null)
@@ -377,7 +384,7 @@ function unitCurrency(value: number) {
                 class="group/point focus:outline-none!"
                 role="button"
                 tabindex="0"
-                :aria-label="`${monthLabel(point.month)}: index ${point.value.toFixed(1)}, ${point.matchedItems} matched items`"
+                :aria-label="`${monthLabel(point.month)}: index ${point.value.toFixed(1)}, ${matchedItemsText(point)}`"
                 @click="selectedIndexMonth = point.month"
                 @pointerenter="selectedIndexMonth = point.month"
                 @focus="selectedIndexMonth = point.month"
@@ -393,7 +400,7 @@ function unitCurrency(value: number) {
         <div v-if="priceIndexChart" data-index-readout class="mt-2 grid min-h-[5.25rem] content-center rounded-card border p-[0.625rem_0.8125rem] text-sm" :class="selectedIndexPoint ? 'border-line bg-surface-muted' : 'border-transparent'" aria-live="polite">
           <template v-if="selectedIndexPoint">
             <p class="m-0 flex flex-wrap items-baseline gap-x-3.5"><strong>{{ selectedIndexPoint.value!.toFixed(1) }}</strong><span class="text-muted">{{ monthLabel(selectedIndexPoint.month) }}</span></p>
-            <p class="m-0 text-muted">{{ selectedIndexPoint.matchedItems }} matched {{ selectedIndexPoint.matchedItems === 1 ? 'item' : 'items' }}</p>
+            <p class="m-0 text-muted">{{ matchedItemsText(selectedIndexPoint) }}</p>
           </template>
         </div>
         <p v-if="priceIndexSummary" class="m-[0.375rem_0_0] text-right text-xs text-(--muted)">Latest month uses {{ priceIndexSummary.latest.matchedItems }} matched {{ priceIndexSummary.latest.matchedItems === 1 ? 'item' : 'items' }}.</p>
