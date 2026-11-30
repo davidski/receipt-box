@@ -862,6 +862,21 @@ describe('receipt item entry interactions', () => {
     wrapper.unmount()
   })
 
+  it('suggests categories only for uncategorized lines of a loaded receipt', async () => {
+    suggestedCategory = 'Beverages'
+    matchingReceipt = receipt()
+    matchingReceipt.entries = [
+      { ...matchingReceipt.entries[0]!, category: null },
+      { ...matchingReceipt.entries[0]!, id: 'entry-2', item: 'Tea', category: 'Beverages' }
+    ]
+    const wrapper = await mountForm('Test Store', 'receipt-1')
+    await flushPromises()
+
+    expect(categorySuggestionCalls).toBe(1)
+    expect(wrapper.findAll('[data-category-suggestion]').map(button => button.text())).toEqual(['Use Beverages'])
+    wrapper.unmount()
+  })
+
   it('keeps a manual collapse while an AI category suggestion is pending', async () => {
     categorySuggestionPromise = new Promise(resolve => { resolveCategorySuggestion = resolve })
     const wrapper = await mountForm()

@@ -416,6 +416,8 @@ function loadReceipt(receipt: EditableReceipt) {
   form.location = receipt.location
   form.lines = receipt.entries.map(lineFromEntry)
   if (!form.lines.length) form.lines = [blankLine()]
+  // ponytail: one model call per uncategorized line; batch the endpoint if old receipts get large
+  for (const line of form.lines) if (!line.category) void suggestCategory(line)
   currentReceiptId.value = receipt.id
   allowDateChange.value = false
   allowStoreChange.value = false
@@ -833,7 +835,7 @@ onBeforeRouteUpdate(to => confirmDiscardNavigation(to))
 
 onMounted(() => {
   loadLocations()
-  loadCategories()
+  categoriesReady = loadCategories()
   void loadBackfillPrompts()
   window.addEventListener('beforeunload', handleBeforeUnload)
   window.addEventListener('keydown', handleAddLineShortcut, { capture: true })
@@ -945,6 +947,8 @@ function changeCategory(line: ReceiptLine, category: string | null) {
   }
 }
 
+let categoriesReady: Promise<void> = Promise.resolve()
+
 async function suggestCategory(line: ReceiptLine) {
   const item = line.item.trim()
   const request = ++line.categoryRequest
@@ -952,6 +956,7 @@ async function suggestCategory(line: ReceiptLine) {
   if (!item || line.category || line.categoryChanged) return
   try {
     const result = await $fetch<{ category: string | null }>(apiUrl('/categories/suggest'), { method: 'POST', body: { item } })
+    await categoriesReady
     if (request !== line.categoryRequest || item !== line.item.trim() || line.category || line.categoryChanged) return
     const category = result.category
     if (category && categoryChoices.value.some(choice => categoryKey(choice) === categoryKey(category))) line.categorySuggestion = category
