@@ -109,9 +109,20 @@ test('inputs share one 2.75rem (44px) height with text-base at every width', asy
   const appConfig = await readFile(new URL('../app/app.config.ts', import.meta.url), 'utf8')
   assert.match(appConfig, /const inputBase = '[^']*\bmin-h-11\b[^']*\btext-base\b/)
   assert.match(appConfig, /const inputTextBase = \{ fixed: false, class: 'md:text-base' \}/)
-  for (const component of ['input', 'inputMenu', 'textarea', 'select', 'selectMenu']) {
-    assert.match(appConfig, new RegExp(`\\b${component}: \\{ slots: \\{ base: inputBase \\}, compoundVariants: \\[inputTextBase\\] \\}`))
+  for (const theme of ['inputTheme', 'selectTheme']) {
+    assert.match(appConfig, new RegExp(`const ${theme} = \\{ slots: \\{ base: inputBase \\}, .*compoundVariants: \\[inputTextBase\\] \\}`))
   }
+  for (const [component, theme] of [['input', 'inputTheme'], ['textarea', 'inputTheme'], ['inputMenu', '\\.\\.\\.inputTheme'], ['select', 'selectTheme'], ['selectMenu', 'selectTheme']]) {
+    assert.match(appConfig, new RegExp(`\\b${component}: \\{? ?${theme}`))
+  }
+})
+
+test('inputs draw one 1px border, not border plus inset ring', async () => {
+  const appConfig = await readFile(new URL('../app/app.config.ts', import.meta.url), 'utf8')
+  assert.match(appConfig, /const inputBase = '[^']*\bborder\b/)
+  assert.match(appConfig, /const outline = '[^']*\bring-0\b/)
+  assert.match(appConfig, /multiple: \{ false: \{ base: '[^']*\bborder\b/)
+  assert.doesNotMatch(appConfig.match(/multiple: \{ false: \{ base: '([^']*)'/)[1], /border-0/)
   // An unlayered font reset on form controls would override their utility text sizes.
   // A global button reset would also beat Nuxt UI's size utilities. Scoped table-header rules are not global resets, so they don't match.
   const unlayeredFontReset = /(^|,\s*)(button|input|select|textarea)\b[^{]*\{[^}]*font: inherit/m

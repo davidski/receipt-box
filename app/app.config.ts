@@ -2,6 +2,11 @@ const inputBase = 'w-full min-h-11 px-3.5 py-2 text-base rounded-(--radius-input
 
 const inputTextBase = { fixed: false, class: 'md:text-base' }
 
+// inputBase draws the 1px token border, so drop the outline variant's inset ring that would double it.
+const outline = 'text-highlighted bg-default ring-0'
+const inputTheme = { slots: { base: inputBase }, variants: { variant: { outline } }, compoundVariants: [inputTextBase] }
+const selectTheme = { slots: { base: inputBase }, variants: { variant: { outline: `${outline} hover:bg-elevated disabled:bg-default` } }, compoundVariants: [inputTextBase] }
+
 export default defineAppConfig({
   ui: {
     // Teach tailwind-merge the radius tokens, so `rounded-card` replaces a component's default `rounded-lg` instead of sitting beside it.
@@ -15,11 +20,12 @@ export default defineAppConfig({
       }]
     },
     // Nuxt UI shrinks input text to text-sm from md up; keep text-base at every width to match body text.
-    input: { slots: { base: inputBase }, compoundVariants: [inputTextBase] },
-    inputMenu: { slots: { base: inputBase }, compoundVariants: [inputTextBase] },
-    textarea: { slots: { base: inputBase }, compoundVariants: [inputTextBase] },
-    select: { slots: { base: inputBase }, compoundVariants: [inputTextBase] },
-    selectMenu: { slots: { base: inputBase }, compoundVariants: [inputTextBase] },
+    input: inputTheme,
+    textarea: inputTheme,
+    // Single-value menus add border-0 to base; restore inputBase's border.
+    inputMenu: { ...inputTheme, variants: { ...inputTheme.variants, multiple: { false: { base: 'w-full border placeholder:text-dimmed disabled:cursor-not-allowed disabled:opacity-75' } } } },
+    select: selectTheme,
+    selectMenu: selectTheme,
     colors: {
       primary: 'teal',
       success: 'emerald',
