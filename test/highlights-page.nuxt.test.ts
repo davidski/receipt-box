@@ -120,6 +120,7 @@ describe('Highlights page', () => {
 
     expect(wrapper.find('[data-index-hero]').exists()).toBe(false)
     expect(wrapper.find('[data-index-month]').exists()).toBe(false)
+    expect(wrapper.find('[data-index-readout]').exists()).toBe(false)
     expect(wrapper.text()).toContain('At least three matched regular items')
     expect(wrapper.findAll('p').find(node => node.text().startsWith('You spent'))!.text()).toContain('$0')
   })
@@ -275,7 +276,7 @@ describe('Highlights page', () => {
       const marks = indexMarks(wrapper)
       // The August gap has no value, so it draws no point and gets no Tab stop.
       expect(marks).toHaveLength(3)
-      expect(readout(wrapper).exists()).toBe(false)
+      expect(readout(wrapper).text()).toBe('')
       expect(marks.map(mark => mark.attributes('tabindex'))).toEqual(['0', '0', '0'])
       expect(marks[0]!.attributes('aria-label')).toBe('July 2026: index 100.0, 3 matched items')
 
@@ -301,21 +302,59 @@ describe('Highlights page', () => {
       withCharts()
       const wrapper = await mountPage()
       await indexMarks(wrapper)[0]!.trigger('click')
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }))
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
 
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(false)
+      expect(readout(wrapper).text()).toBe('')
 
       await indexMarks(wrapper)[0]!.trigger('click')
-      expect(readout(wrapper).exists()).toBe(true)
+      expect(readout(wrapper).text()).toContain('July 2026')
       await wrapper.getComponent({ name: 'USelect' }).vm.$emit('update:modelValue', 'all')
       await flushPromises()
-      expect(readout(wrapper).exists()).toBe(false)
+      // The reload shows the loading state, which removes the chart; check the readout once the chart is back.
+      await vi.waitFor(() => expect(readout(wrapper).exists()).toBe(true))
+      expect(readout(wrapper).text()).toBe('')
+    })
+
+    it('reserves the readout row before any selection, so choosing a point never changes the layout', async () => {
+      withCharts()
+      const wrapper = await mountPage()
+      const row = readout(wrapper)
+      expect(row.exists()).toBe(true)
+      expect(row.attributes('aria-live')).toBe('polite')
+      expect(row.classes()).toContain('min-h-[5.25rem]')
+      expect(row.classes()).toContain('border-transparent')
+
+      await indexMarks(wrapper)[0]!.trigger('pointerenter')
+      // Same element, same reserved height: only its content and border colour change.
+      expect(readout(wrapper).element).toBe(row.element)
+      expect(row.text()).toContain('100.0')
+      expect(row.classes()).toContain('border-line')
+      expect(row.classes()).not.toContain('border-transparent')
+    })
+
+    it('highlights the selected index point, and returns every point to its plain size when the selection clears', async () => {
+      withCharts()
+      const wrapper = await mountPage()
+      const marks = indexMarks(wrapper)
+      // Each point is a 32px hit circle plus the visible dot; the dot's radius is its size.
+      const radii = () => marks.map(mark => mark.findAll('circle')[1]!.attributes('r'))
+      expect(radii()).toEqual(['6', '6', '6'])
+
+      await marks[0]!.trigger('pointerenter')
+      expect(radii()).toEqual(['8', '6', '6'])
+
+      await marks[2]!.trigger('focus')
+      expect(radii()).toEqual(['6', '6', '8'])
+
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      await flushPromises()
+      expect(radii()).toEqual(['6', '6', '6'])
     })
 
     it('selects a spend month on hover and focus, and Escape returns to the latest month', async () => {

@@ -166,8 +166,8 @@ test('chart marks follow the design doc weights and never rely on color alone', 
     assert.doesNotMatch(page, /<polyline[^>]*stroke-3/, 'lines are 2px')
     assert.match(page, /<polyline[^>]*stroke-2/)
   }
-  // Index points: 10px visible dot inside a 2px surface ring, with a 32px hover target.
-  assert.match(highlights, /<circle class="[^"]*fill-transparent[^"]*" :cx="point\.x" :cy="point\.y" r="16" \/><circle class="fill-\(--chart-series\) stroke-\(--surface\) stroke-2" :cx="point\.x" :cy="point\.y" r="6" \/>/)
+  // Index points: 10px visible dot inside a 2px surface ring, with a 32px hover target. The selected point grows to r=8 (a 14px dot).
+  assert.match(highlights, /<circle class="[^"]*fill-transparent[^"]*" :cx="point\.x" :cy="point\.y" r="16" \/><circle class="fill-\(--chart-series\) stroke-\(--surface\) stroke-2" :cx="point\.x" :cy="point\.y" :r="selectedIndexPoint\?\.month === point\.month \? 8 : 6" \/>/)
   // Item points: regular prices are circles, sale prices are diamonds.
   assert.match(item, /<path v-if="point\.saleItem" class="fill-sale-mark stroke-surface stroke-2"/)
   assert.match(item, /<circle v-else class="fill-chart-series stroke-surface stroke-2" :cx="point\.x" :cy="point\.y" r="6" \/>/)
