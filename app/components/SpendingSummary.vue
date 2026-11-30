@@ -40,8 +40,8 @@ const disabled = computed(() => data.value?.enabled === false)
 </script>
 
 <template>
-  <div aria-live="polite">
-    <div v-if="!disabled && (fresh || cached || pending)" class="-mt-8 mb-10 grid max-w-170 grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
+  <div role="status">
+    <div v-if="!disabled && (fresh || cached || pending)" class="mt-2 grid max-w-170 grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3">
       <UIcon name="i-lucide-bot" class="mt-px size-5 text-accent-strong" aria-hidden="true" />
       <div class="min-w-0">
         <div class="mb-1 flex flex-wrap items-center gap-2 text-xs font-medium text-muted">

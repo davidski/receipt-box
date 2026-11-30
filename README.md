@@ -157,10 +157,18 @@ AI_BASE_URL=https://api.openai.com/v1
 ```
 
 `AI_BASE_URL` can point at any OpenAI-compatible chat completions API. Receipt
-Box sends only aggregate monthly totals and month-over-month changes for the
-selected period; item names, stores, and receipts are never included. The key
-stays on the server. Summaries are cached in memory, so a restart clears them,
-and a failed request simply shows no summary.
+Box sends the selected period's monthly spending totals and month-over-month
+changes, plus up to six item-level changes: the largest increases and decreases
+between the latest month and the month before it. Each item name is capped at
+40 characters and sent with its rounded dollar totals. Store names and receipts
+are never included. The key stays on the server.
+
+The server caches up to 100 summaries in memory; a restart clears them, and
+failed requests are not cached. The browser also keeps the last summary for each
+period in local storage. When a refresh fails or returns no summary, the
+highlights tab shows that saved summary labelled **Cached** (and **Cached ·
+updating…** while a refresh runs). With nothing saved, a failed request shows no
+summary.
 
 ## Configuration
 

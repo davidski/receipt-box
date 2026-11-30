@@ -42,7 +42,24 @@ describe('SpendingSummary', () => {
     reply = () => ({ enabled: false })
     const wrapper = await mountSummary('d1')
     expect(wrapper.text()).toBe('')
-    expect(wrapper.attributes('aria-live')).toBe('polite')
+    expect(wrapper.attributes('role')).toBe('status')
+  })
+
+  it('shows the cached summary for the newly selected period', async () => {
+    localStorage.setItem(storageKey, JSON.stringify({ a1: 'Alpha cached.', b1: 'Beta cached.' }))
+    reply = () => ({ enabled: true, summary: 'Alpha fresh.' })
+    const wrapper = await mountSummary('a1')
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Alpha fresh.'))
+
+    const gate = deferred()
+    reply = () => gate.promise
+    await wrapper.setProps({ period: 'b1' })
+    await vi.waitFor(() => expect(wrapper.text()).toContain('Beta cached.'))
+    expect(wrapper.text()).toContain('Cached · updating…')
+    expect(wrapper.text()).not.toContain('Alpha')
+
+    gate.resolve({ enabled: true, summary: 'Beta fresh.' })
+    await vi.waitFor(() => expect(wrapper.text()).toMatch(/^AI summary\s*Beta fresh\.$/))
   })
 
   it('shows a placeholder while the first summary is in progress', async () => {
