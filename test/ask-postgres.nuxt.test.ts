@@ -103,6 +103,22 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
       expect(await ai`SELECT count(*)::int AS n FROM grocery_entry_details`).toEqual([{ n: 0 }])
     })
 
+    it('commits the migration with SQL disabled when the role name is invalid', async () => {
+      await sql`DROP VIEW grocery_entry_details`
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      process.env.AI_DATABASE_ROLE = 'invalid-role'
+      try {
+        await migrate()
+        expect(aiDatabase.aiSqlReady()).toBe(false)
+        expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('AI_DATABASE_ROLE must be a lowercase identifier'))
+        expect(await sql`SELECT count(*)::int AS n FROM grocery_entry_details`).toEqual([{ n: 0 }])
+      } finally {
+        process.env.AI_DATABASE_ROLE = aiRole
+        warn.mockRestore()
+        await migrate()
+      }
+    })
+
     it('applies a changed password, including quotes and backslashes', async () => {
       const next = `n'ew\\pass''${Date.now()}`
       process.env.AI_DATABASE_PASSWORD = next

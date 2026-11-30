@@ -41,6 +41,16 @@ const fakeTx = ({ allowed, role }) => {
 }
 
 describe('setupAiRole', () => {
+  test('warns once and returns false for an invalid role name', async () => {
+    process.env.AI_DATABASE_ROLE = 'invalid-role'
+    const { tx, statements } = fakeTx({ allowed: true })
+    const warnings = []
+    assert.equal(await setupAiRole(tx, 'secret', message => warnings.push(message)), false)
+    assert.deepEqual(statements, [])
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /Ask SQL tool is disabled: AI_DATABASE_ROLE must be a lowercase identifier/)
+  })
+
   test('creates a missing role, then grants only the three views', async () => {
     const { tx, statements } = fakeTx({ allowed: true })
     assert.equal(await setupAiRole(tx, 'secret', () => assert.fail('no warning expected')), true)

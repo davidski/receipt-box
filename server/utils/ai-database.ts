@@ -18,16 +18,18 @@ export const setAiSqlReady = (value: boolean) => { ready = value }
 // Creates or updates the least-privilege role the run_sql tool connects as. Call after the views exist, inside the migration transaction.
 // Never throws: any failure is rolled back to a savepoint, logged once, and leaves the SQL tool off so migrate() still commits.
 export async function setupAiRole(tx: Tx, password: string, warn: (message: string) => void = console.warn): Promise<boolean> {
+  let role: string | undefined
   try {
-    return await tx.savepoint(sp => configureRole(sp, password, warn))
+    const name = aiRoleName()
+    role = name
+    return await tx.savepoint(sp => configureRole(sp, name, password, warn))
   } catch (cause) {
-    warn(`Could not set up the ${aiRoleName()} role; the Ask SQL tool is disabled: ${cause instanceof Error ? cause.message : String(cause)}`)
+    warn(`Could not set up the ${role ?? 'AI database'} role; the Ask SQL tool is disabled: ${cause instanceof Error ? cause.message : String(cause)}`)
     return false
   }
 }
 
-async function configureRole(tx: Tx, password: string, warn: (message: string) => void): Promise<boolean> {
-  const role = aiRoleName()
+async function configureRole(tx: Tx, role: string, password: string, warn: (message: string) => void): Promise<boolean> {
   const [me] = await tx<{ allowed: boolean }[]>`
     SELECT rolsuper OR rolcreaterole AS allowed FROM pg_roles WHERE rolname = current_user
   `
