@@ -401,6 +401,7 @@ function unitCurrency(value: number) {
       <p class="mb-10 text-title text-pretty">
         You spent <strong><MoneyAmount :value="monthlySpendTotal" /></strong> across {{ data.summary.receipts.toLocaleString() }} receipts and {{ data.summary.items.toLocaleString() }} unique items.
       </p>
+      <SpendingSummary :period="selectedPeriod" />
 
       <section class="highlight-panel mb-10 border-t border-line pt-6" aria-labelledby="category-price-heading">
         <div class="mb-4 flex items-end justify-between gap-5 max-sm:items-start">
