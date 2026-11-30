@@ -141,7 +141,7 @@ onBeforeUnmount(stop)
 <template>
   <div class="ask-page mx-auto flex min-h-0 w-full max-w-300 flex-col">
     <header class="page-heading my-[0.9375rem] mb-8 flex shrink-0 items-end justify-between gap-3">
-      <h1 class="leading-[1.04] text-display">Ask</h1>
+      <h1 class="leading-[1.04] text-display">Ask your receipts</h1>
       <UButton v-if="messages.length" icon="i-lucide-square-pen" label="New chat" color="neutral" variant="outline" @click="clear" />
     </header>
 

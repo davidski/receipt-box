@@ -71,6 +71,11 @@ async function ask(wrapper: Awaited<ReturnType<typeof mountAsk>>, text: string) 
 const sse = (...events: Array<[string, unknown]>) => new Response(events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join(''))
 
 describe('Ask page availability', () => {
+  it('titles the page Ask your receipts, short enough to stay on one line on a phone', async () => {
+    const wrapper = await mountAsk()
+    expect(wrapper.get('h1').text()).toBe('Ask your receipts')
+  })
+
   it('explains that Ask is unavailable and hides the prompt when AI is not enabled', async () => {
     askConfig = () => ({ enabled: false, sql: false })
     const wrapper = await mountAsk()
