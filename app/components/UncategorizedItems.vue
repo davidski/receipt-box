@@ -14,6 +14,11 @@ const visibleCount = ref(pageSize)
 const notice = ref('')
 const groups = computed(() => data.value?.groups ?? [])
 watch(data, value => { if (value) emit('count', value.uncategorizedNames) }, { immediate: true })
+// Kept alive across tabs, so refetch on return: Edit history and Duplicates can rename or categorize names meanwhile.
+// Picks survive for groups whose membership is unchanged, since state is keyed by membership.
+let away = false
+onDeactivated(() => { away = true })
+onActivated(() => { if (away) void refresh() })
 const visibleGroups = computed(() => groups.value.slice(0, visibleCount.value))
 
 // Keyed by membership, so names that regroup after a save start fresh instead of inheriting a stale choice.
@@ -71,8 +76,10 @@ async function save(group: UncategorizedGroup) {
   state.error = ''
   notice.value = ''
   try {
-    const { items: saved } = await $fetch<{ items: number }>(apiUrl('/items/categorize'), { method: 'POST', body: { items, category: state.category } })
-    notice.value = `Set ${saved} ${saved === 1 ? 'name' : 'names'} to ${state.category}.`
+    const { items: saved, skipped } = await $fetch<{ items: number, skipped: number }>(apiUrl('/items/categorize'), { method: 'POST', body: { items, category: state.category } })
+    notice.value = saved
+      ? `Set ${saved} ${saved === 1 ? 'name' : 'names'} to ${state.category}.${skipped ? ` ${skipped} already changed elsewhere and ${skipped === 1 ? 'was' : 'were'} skipped.` : ''}`
+      : 'Nothing saved: those names were already categorized or renamed.'
     await refresh()
     emit('saved')
   } catch (error) {

@@ -198,11 +198,15 @@ it('says nothing when AI is not configured', async () => {
   expect(cheese.text()).not.toContain('Suggesting…')
 })
 
-it('reports how many names the server actually saved', async () => {
-  registerEndpoint('/api/items/categorize', { method: 'POST', handler: () => ({ category: 'Vegetables', items: 1, skipped: 2 }) })
+it.each([
+  [{ items: 1, skipped: 2 }, 'Set 1 name to Vegetables. 2 already changed elsewhere and were skipped.'],
+  [{ items: 2, skipped: 1 }, 'Set 2 names to Vegetables. 1 already changed elsewhere and was skipped.'],
+  [{ items: 0, skipped: 3 }, 'Nothing saved: those names were already categorized or renamed.']
+])('reports what the server actually saved: %j', async (reply, message) => {
+  registerEndpoint('/api/items/categorize', { method: 'POST', handler: () => ({ category: 'Vegetables', ...reply }) })
   const wrapper = await mount()
   await button(groupItems(wrapper)[0]!, 'Save 3')!.trigger('click')
-  await vi.waitFor(() => expect(wrapper.text()).toContain('Set 1 name to Vegetables.'))
+  await vi.waitFor(() => expect(wrapper.text()).toContain(message))
 })
 
 it('blocks saving more than 100 names at once until some are unticked', async () => {
