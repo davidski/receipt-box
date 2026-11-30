@@ -7,7 +7,8 @@ export default defineEventHandler(async (event) => {
   const item = typeof body?.item === 'string' ? body.item.trim() : ''
   if (!item || item.length > 200) throw createError({ statusCode: 400, statusMessage: 'A valid item name is required' })
   const config = aiConfig()
-  if (!config) return { category: null }
+  // available: false tells clients AI is off, so they don't report "no suggestion" for every item.
+  if (!config) return { category: null, available: false }
 
   const sql = db()
   const [categoryRows, examples] = await Promise.all([
@@ -15,7 +16,8 @@ export default defineEventHandler(async (event) => {
     sql<{ category: string, item: string }[]>`
     SELECT category, item FROM (
       SELECT categories.name AS category, mappings.item,
-        row_number() OVER (PARTITION BY categories.id ORDER BY lower(mappings.item), mappings.item) AS rank
+        -- The most similar names per category, so the model sees neighbours of this item rather than the alphabetically first ones.
+        row_number() OVER (PARTITION BY categories.id ORDER BY similarity(mappings.item, ${item}) DESC, lower(mappings.item), mappings.item) AS rank
       FROM grocery_item_categories mappings
       INNER JOIN grocery_categories categories ON categories.id = mappings.category_id
     ) assigned

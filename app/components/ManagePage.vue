@@ -43,6 +43,18 @@ const activeSection = computed<ManageSection>(() => {
     default: return 'stores'
   }
 })
+type ItemTab = 'categorize' | 'duplicates' | 'history'
+// The Items tab lives in the query so a tab can be linked and survives reload; Categorize is the default because it holds the backlog.
+const itemTab = computed<ItemTab>({
+  get: () => route.query.tab === 'duplicates' || route.query.tab === 'history' ? route.query.tab : 'categorize',
+  set: tab => void navigateTo({ query: { ...route.query, tab: tab === 'categorize' ? undefined : tab } }, { replace: true })
+})
+const uncategorizedCount = ref<number | null>(null)
+const itemTabs = computed(() => [
+  { label: 'Categorize', value: 'categorize', badge: uncategorizedCount.value ?? undefined },
+  { label: 'Duplicates', value: 'duplicates', badge: duplicateItems.value?.groups.length ?? undefined },
+  { label: 'Edit history', value: 'history' }
+])
 const result = ref<{ imported: number, skipped: number, errors: string[] } | null>(null)
 const errorMessage = ref('')
 const { data: stores, refresh: refreshStores } = await useFetch<Store[]>(apiUrl('/stores'))
@@ -209,11 +221,12 @@ watch(duplicateItems, (value) => {
   }
 }, { immediate: true })
 
-watch(activeSection, (section) => {
+watch([activeSection, itemTab], ([section, tab]) => {
   if (['categories', 'items'].includes(section) && categoriesStatus.value === 'idle') {
     void loadCategories()
   }
-  if (section === 'items' && duplicateItemsStatus.value === 'idle') {
+  // Edit history picks from the same item list the duplicate check returns.
+  if (section === 'items' && tab !== 'categorize' && duplicateItemsStatus.value === 'idle') {
     void loadDuplicateItems()
   }
 }, { immediate: true })
@@ -891,7 +904,16 @@ async function exportXlsx() {
     </UCard>
 
     <template v-else-if="activeSection === 'items'">
-    <UCard class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <!-- Underline tabs, not pills, so they read as part of the Items page rather than a second section nav. -->
+    <UTabs v-model="itemTab" :items="itemTabs" :content="false" variant="link" aria-label="Item tools" class="mt-6" />
+    <!-- Rename and merge results show above whichever tab is open. -->
+    <UAlert v-if="itemMergeError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="itemMergeError" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
+    <UAlert v-if="itemMergeNotice" color="success" variant="soft" icon="i-lucide-circle-check" :description="itemMergeNotice" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
+    <!-- KeepAlive keeps unsaved ticks and picks, and avoids repeat AI calls, when switching tabs. -->
+    <KeepAlive>
+      <UncategorizedItems v-if="itemTab === 'categorize'" :categories="(categories || []).map(category => category.name)" @saved="refreshCategories(); if (duplicateItemsStatus !== 'idle') refreshDuplicateItems()" @count="uncategorizedCount = $event" />
+    </KeepAlive>
+    <UCard v-if="itemTab === 'history'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-package-search" /></div>
       <div>
         <h2 class="text-heading">Edit item history</h2>
@@ -976,14 +998,12 @@ async function exportXlsx() {
       </div>
     </UCard>
 
-    <UCard class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
+    <UCard v-if="itemTab === 'duplicates'" class="mt-4.5 grid grid-cols-[3.375rem_1fr] gap-5 p-[clamp(1.375rem,4vw,2.125rem)] border border-line rounded-card bg-surface shadow-(--shadow) max-sm:grid-cols-1" :ui="{ body: 'contents' }">
       <div class="grid size-[3.125rem] place-items-center rounded-card text-heading text-accent-strong bg-accent-soft" aria-hidden="true"><UIcon name="i-lucide-copy-check" /></div>
       <div>
         <h2 class="text-heading">Review likely duplicate names</h2>
         <p class="max-w-[38.75rem] text-muted leading-[1.55]">Choose the name to keep for each suggested group.</p>
 
-        <UAlert v-if="itemMergeError" color="error" variant="soft" icon="i-lucide-circle-alert" :description="itemMergeError" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
-        <UAlert v-if="itemMergeNotice" color="success" variant="soft" icon="i-lucide-circle-check" :description="itemMergeNotice" class="mt-4 rounded-card px-3 py-2.5 text-sm" />
         <UAlert v-if="duplicateItemsLoadError" color="error" variant="soft" icon="i-lucide-circle-alert" description="Could not check item names for duplicates." class="mt-4 rounded-card px-3 py-2.5 text-sm">
           <template #actions><UButton type="button" label="Try again" color="neutral" variant="outline" size="sm" @click="loadDuplicateItems()" /></template>
         </UAlert>
