@@ -400,7 +400,7 @@ function unitCurrency(value: number) {
 
       <div class="mb-10">
         <p class="text-title text-pretty">
-          You spent <strong><MoneyAmount :value="monthlySpendTotal" /></strong> across {{ data.summary.receipts.toLocaleString() }} receipts and {{ data.summary.items.toLocaleString() }} unique items.
+          You spent <strong>{{ formatCurrency(monthlySpendTotal, { whole: true }) }}</strong> across {{ data.summary.receipts.toLocaleString() }} receipts and {{ data.summary.items.toLocaleString() }} unique items.
         </p>
         <SpendingSummary :period="selectedPeriod" />
       </div>

@@ -70,7 +70,7 @@ describe('Highlights page', () => {
 
   it('leads with the latest price index unboxed and drops the stat tiles and eyebrows', async () => {
     reply = () => ({
-      ...highlights([{ month: '2026-08-01', totalSpent: 400.5 }, { month: '2026-09-01', totalSpent: 800 }]),
+      ...highlights([{ month: '2026-08-01', totalSpent: 400.5 }, { month: '2026-09-01', totalSpent: 7677.87 }]),
       priceIndex: [
         { month: '2026-07-01', value: 100, matchedItems: 3 },
         { month: '2026-08-01', value: 101.5, matchedItems: 3 },
@@ -86,8 +86,9 @@ describe('Highlights page', () => {
     expect(wrapper.findAll('[data-slot="root"]').filter(node => node.classes().includes('rounded-lg'))).toHaveLength(0)
     expect(wrapper.findAll('p').filter(node => node.classes().includes('uppercase'))).toHaveLength(0)
     const spend = wrapper.findAll('p').find(node => node.text().startsWith('You spent'))!
-    expect(spend.text()).toBe('You spent $1,200.50 across 4 receipts and 6 unique items.')
-    expect(spend.find('.text-cents').text()).toBe('.50')
+    // Aggregates across many purchases show whole dollars, never cents.
+    expect(spend.text()).toBe('You spent $8,078 across 4 receipts and 6 unique items.')
+    expect(spend.find('.text-cents').exists()).toBe(false)
   })
 
   it('draws each core item as a price line with its sale purchases as diamonds', async () => {
