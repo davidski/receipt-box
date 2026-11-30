@@ -184,6 +184,30 @@ describe('Highlights page', () => {
     expect(impact.classes()).toContain('max-sm:grid-cols-[minmax(0,1fr)]')
   })
 
+  it('gives every category movement row the same column tracks, so the middle column lines up whatever the badge width', async () => {
+    reply = () => ({
+      ...highlights([{ month: '2026-09-01', totalSpent: 100 }]),
+      categoryPriceChanges: [
+        { category: 'Produce', startMonth: '2026-08-01', endMonth: '2026-09-01', matchedItems: 4, change: -10.2 },
+        { category: 'Protein', startMonth: '2026-08-01', endMonth: '2026-09-01', matchedItems: 3, change: 0 }
+      ]
+    })
+    const wrapper = await mountPage()
+    const list = wrapper.get('section[aria-labelledby="category-price-heading"] ul')
+    const rows = list.findAll(':scope > li')
+
+    // One grid owns the tracks; each row is a subgrid of it, so no row sizes its own columns from its badge.
+    expect(list.classes()).toContain('grid-cols-[minmax(8.125rem,1fr)_minmax(13.75rem,2fr)_auto]')
+    expect(list.classes()).toContain('max-sm:grid-cols-[minmax(0,1fr)_auto]')
+    expect(rows).toHaveLength(2)
+    for (const row of rows) {
+      expect(row.classes()).toEqual(expect.arrayContaining(['col-span-full', 'grid-cols-subgrid']))
+      expect(row.classes().some(name => name.startsWith('grid-cols-['))).toBe(false)
+    }
+    expect(rows[1]!.text()).toContain('No change')
+    expect(rows[0]!.text()).toContain('−10.2%')
+  })
+
   it('shows every price movement with the shared glyph, color, true minus, and spoken direction', async () => {
     reply = () => ({
       ...highlights([{ month: '2026-09-01', totalSpent: 100 }]),
