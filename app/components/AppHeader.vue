@@ -6,7 +6,8 @@ const config = useRuntimeConfig()
 const brandIconURL = `${config.app.baseURL}favicon.svg`
 const appVersion = config.public.appVersion
 const versionLabel = computed(() => {
-  const isCommit = /^[0-9a-f]{7,40}$/i.test(appVersion)
+  // All-digit strings (e.g. a 20261130 date tag) are not hashes: require one a–f letter.
+  const isCommit = /^(?=.*[a-f])[0-9a-f]{7,40}$/i.test(appVersion)
   return {
     text: isCommit ? `build: ${appVersion}` : appVersion,
     aria: `${isCommit ? 'Build' : 'Version'} ${appVersion}, view source on GitHub`

@@ -56,13 +56,19 @@ describe('App header build label', () => {
     expect(build.attributes('href')).toBe('https://github.com/davidski/receipt-box')
   })
 
-  it.each(['9f2c1ab', 'ABCDEF0', '0123456789abcdef0123456789abcdef01234567'])('prefixes commit hash %s with "build:" and says Build in the aria label', async (hash) => {
+  it.each(['9f2c1ab', 'ABCDEF0', '1234567a', '0123456789abcdef0123456789abcdef01234567'])('prefixes commit hash %s with "build:" and says Build in the aria label', async (hash) => {
     const build = await versionLinkFor(hash)
     expect(build.text()).toBe(`build: ${hash}`)
     expect(build.attributes('aria-label')).toBe(`Build ${hash}, view source on GitHub`)
   })
 
   it.each(['v1.2.3', 'dev'])('shows bare version %s without the "build:" prefix', async (version) => {
+    const build = await versionLinkFor(version)
+    expect(build.text()).toBe(version)
+    expect(build.attributes('aria-label')).toBe(`Version ${version}, view source on GitHub`)
+  })
+
+  it.each(['1234567', '20261130', '0123456789012345678901234567890123456789'])('treats all-digit %s as a version, not a hash', async (version) => {
     const build = await versionLinkFor(version)
     expect(build.text()).toBe(version)
     expect(build.attributes('aria-label')).toBe(`Version ${version}, view source on GitHub`)
