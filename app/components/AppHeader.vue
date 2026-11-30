@@ -18,12 +18,14 @@ const { enabled: authEnabled } = useAuthMode()
 const { loggedIn, user, clear } = useUserSession()
 const displayName = computed(() => userDisplayName(user.value))
 
-const links = [
+const { enabled: askEnabled } = useAskConfig()
+const links = computed(() => [
   { to: '/', label: 'Receipts', icon: 'i-lucide-receipt-text' },
   { to: '/highlights', label: 'Highlights', icon: 'i-lucide-sparkles' },
+  ...(askEnabled.value ? [{ to: '/ask', label: 'Ask', icon: 'i-lucide-message-circle' }] : []),
   { to: '/recipes', label: 'Recipes', icon: 'i-lucide-chef-hat' },
   { to: '/data/stores', label: 'Manage', icon: 'i-lucide-settings' }
-]
+])
 
 function isActive(to: string) {
   return route.path === to || (to === '/' && (route.path.startsWith('/receipts/') || route.path.startsWith('/history/') || route.path.startsWith('/items/'))) || (to === '/recipes' && (route.path === '/recipe' || route.path.startsWith('/mealie-recipes'))) || (to === '/data/stores' && (route.path === '/data' || route.path.startsWith('/data/')))
