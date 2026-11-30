@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { afterEach, describe, mock, test } from 'node:test'
+import { afterEach, beforeEach, describe, mock, test } from 'node:test'
 import { askInstructions, streamAsk } from '../server/utils/ai.ts'
 
 const config = { key: 'sk-secret', model: 'm1', baseUrl: 'https://ai.test/v1', reasoningEffort: 'low' }
@@ -39,6 +39,8 @@ const run = async (overrides = {}) => {
 }
 const bodyOf = (fetchMock, call) => JSON.parse(fetchMock.mock.calls[call].arguments[1].body)
 
+let logged
+beforeEach(() => { logged = mock.method(console, 'error', () => {}) })
 afterEach(() => mock.restoreAll())
 
 describe('streamAsk', () => {
@@ -141,12 +143,28 @@ describe('streamAsk', () => {
     const events = await run({ runTool: async () => { throw new Error('syntax error at or near "x"') } })
     assert.deepEqual(events[0], ['tool', { name: 'run_sql', args: {}, rows: 0, truncated: false, error: 'syntax error at or near "x"' }])
     assert.deepEqual(JSON.parse(bodyOf(fetchMock, 1).input[0].output), { error: 'syntax error at or near "x"' })
+    assert.equal(logged.mock.callCount(), 0)
     mock.restoreAll()
+    logged = mock.method(console, 'error', () => {})
     stub(
       () => streamOf([sse(callRound([{ id: 'i1', callId: 'c1', name: 'x', args: '{}' }], 'r1'))]),
       () => streamOf([sse(textRound(['ok'], 'r2'))])
     )
-    assert.equal((await run({ runTool: async () => { throw 'boom' } }))[0][1].error, 'Tool failed')
+    const generic = await run({ runTool: async () => { throw 'boom' } })
+    assert.equal(generic[0][1].error, 'Tool failed')
+    assert.equal(logged.mock.callCount(), 1)
+  })
+
+  test('keeps non-run_sql tool failure detail for the model and the server log, not the browser', async () => {
+    const fetchMock = stub(
+      () => streamOf([sse(callRound([{ id: 'i1', callId: 'c1', name: 'price_history', args: '{}' }], 'r1'))]),
+      () => streamOf([sse(textRound(['ok'], 'r2'))])
+    )
+    const events = await run({ runTool: async () => { throw new Error('connection to 10.0.0.5 refused') } })
+    assert.equal(events[0][1].error, 'Tool failed')
+    assert.deepEqual(JSON.parse(bodyOf(fetchMock, 1).input[0].output), { error: 'connection to 10.0.0.5 refused' })
+    assert.match(String(logged.mock.calls[0].arguments[0]), /price_history failed/)
+    assert.match(String(logged.mock.calls[0].arguments[1]), /10\.0\.0\.5/)
   })
 
   test('stops after six rounds with an error', async () => {
@@ -160,13 +178,17 @@ describe('streamAsk', () => {
 
   test('surfaces response.failed, error events, and non-2xx responses', async () => {
     stub(() => streamOf([sse([{ type: 'response.failed', response: { error: { message: 'quota exceeded' } } }])]))
-    assert.deepEqual(await run(), [['error', { message: 'quota exceeded' }]])
+    assert.deepEqual(await run(), [['error', { message: 'The AI provider reported an error' }]])
+    assert.match(JSON.stringify(logged.mock.calls[0].arguments), /quota exceeded/)
     mock.restoreAll()
+    logged = mock.method(console, 'error', () => {})
     stub(() => streamOf([sse([{ type: 'error', message: 'bad things' }])]))
-    assert.deepEqual(await run(), [['error', { message: 'bad things' }]])
+    assert.deepEqual(await run(), [['error', { message: 'The AI provider reported an error' }]])
+    assert.match(JSON.stringify(logged.mock.calls[0].arguments), /bad things/)
     mock.restoreAll()
+    logged = mock.method(console, 'error', () => {})
     stub(() => streamOf([sse([{ type: 'response.failed', response: {} }])]))
-    assert.match((await run())[0][1].message, /provider reported an error/)
+    assert.deepEqual(await run(), [['error', { message: 'The AI provider reported an error' }]])
     mock.restoreAll()
     stub({ body: 'nope', status: 429 })
     assert.deepEqual(await run(), [['error', { message: 'AI request failed (429)' }]])
@@ -179,8 +201,10 @@ describe('streamAsk', () => {
 
   test('reports a thrown fetch error and non-Error rejections', async () => {
     mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed') })
-    assert.deepEqual(await run(), [['error', { message: 'fetch failed' }]])
+    assert.deepEqual(await run(), [['error', { message: 'AI request failed' }]])
+    assert.match(String(logged.mock.calls[0].arguments[1]), /fetch failed/)
     mock.restoreAll()
+    mock.method(console, 'error', () => {})
     mock.method(globalThis, 'fetch', async () => { throw 'weird' })
     assert.deepEqual(await run(), [['error', { message: 'AI request failed' }]])
   })

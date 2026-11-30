@@ -66,6 +66,7 @@ describe('/api/ask', () => {
 
   it('POST streams text, tool, and done events and offers run_sql only when ready', async () => {
     process.env.AI_API_KEY = 'k'
+    vi.spyOn(console, 'error').mockImplementation(() => {})
     const bodies: any[] = []
     const rounds = [
       sse([
@@ -88,7 +89,7 @@ describe('/api/ask', () => {
       return [lines.event, JSON.parse(lines.data!)]
     })
     expect(events).toEqual([
-      ['tool', { name: 'nope', args: {}, rows: 0, truncated: false, error: 'Unknown tool nope' }],
+      ['tool', { name: 'nope', args: {}, rows: 0, truncated: false, error: 'Tool failed' }],
       ['text', { delta: 'Hi' }],
       ['done', {}]
     ])

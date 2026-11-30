@@ -287,7 +287,8 @@ export async function streamAsk(config: AiConfig, { messages, tools, runTool, em
         } else if (event.type === 'response.completed') {
           completedId = event.response?.id
         } else if (event.type === 'response.failed' || event.type === 'error') {
-          return fail(String(event.response?.error?.message ?? event.message ?? 'The AI provider reported an error'))
+          console.error('[ask] provider error:', event.response?.error ?? event.message ?? event)
+          return fail('The AI provider reported an error')
         }
       }
       clearTimeout(timer)
@@ -297,28 +298,32 @@ export async function streamAsk(config: AiConfig, { messages, tools, runTool, em
 
       input = await Promise.all([...calls.values()].map(async (call) => {
         let args: Record<string, unknown> = {}
-        let error: string | undefined
+        let error: string | undefined // sent to the model
+        let browserError: string | undefined // run_sql keeps its database text; other tool failures stay in the server log
         let result: AskToolResult = { rows: [], truncated: false }
         let parsed: unknown
         try { parsed = JSON.parse(call.args || '{}') } catch { /* reported below */ }
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          error = 'Tool arguments were not valid JSON'
+          error = browserError = 'Tool arguments were not valid JSON'
         } else {
           args = parsed as Record<string, unknown>
           try {
             result = await runTool(call.name, args)
           } catch (cause) {
             error = cause instanceof Error ? cause.message : 'Tool failed'
+            browserError = call.name === 'run_sql' ? error : 'Tool failed'
+            if (call.name !== 'run_sql') console.error(`[ask] ${call.name} failed:`, cause)
           }
         }
-        emit('tool', { name: call.name, args, rows: result.rows.length, truncated: result.truncated, ...(result.items?.length ? { items: result.items.slice(0, 50) } : {}), ...(error ? { error } : {}) })
+        emit('tool', { name: call.name, args, rows: result.rows.length, truncated: result.truncated, ...(result.items?.length ? { items: result.items.slice(0, 50) } : {}), ...(browserError ? { error: browserError } : {}) })
         return { type: 'function_call_output', call_id: call.callId, output: JSON.stringify(error ? { error } : { rows: result.rows, truncated: result.truncated }) }
       }))
       previous = completedId
     }
   } catch (cause) {
     if (signal?.aborted) return
-    fail(idledOut ? 'The AI provider stopped responding' : cause instanceof Error ? cause.message : 'AI request failed')
+    if (!idledOut) console.error('[ask] request failed:', cause)
+    fail(idledOut ? 'The AI provider stopped responding' : 'AI request failed')
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', onAbort)

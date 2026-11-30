@@ -7,9 +7,14 @@ if (!adminUrl && process.env.GITHUB_ACTIONS) throw new Error('TEST_DATABASE_URL 
 if (!adminUrl) console.warn('Skipping the Postgres tests: TEST_DATABASE_URL is not set')
 
 const password = `pa'ss\\w"ord ${process.pid}`
-const limitedRole = `receiptbox_noroles_${process.pid}`
+// Roles are cluster-wide: every role here is unique to this run so a shared cluster's own receiptbox_ai is never touched.
+const suffix = `${process.pid}_${Date.now()}`
+const aiRole = `receiptbox_ai_t${suffix}`
+const limitedRole = `receiptbox_noroles_${suffix}`
+const creatorRole = `receiptbox_creator_${suffix}`
+process.env.AI_DATABASE_ROLE = aiRole
 
-describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgres', () => {
+describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
   const databaseName = `receipt_box_ask_${process.pid}_${Date.now()}`
   let admin: postgres.Sql
   let sql: postgres.Sql
@@ -35,15 +40,13 @@ describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgre
     `
   }
   const dropRole = async () => {
-    await admin.unsafe(`DROP ROLE IF EXISTS receiptbox_ai`)
-    await admin.unsafe(`DROP ROLE IF EXISTS receiptbox_ai_away`)
-    await admin.unsafe(`DROP ROLE IF EXISTS ${limitedRole}`)
+    // Databases go first so the roles hold no privileges when they are dropped.
+    for (const name of [aiRole, `${aiRole}_away`, `${aiRole}_c`, `${aiRole}_f`, limitedRole, creatorRole]) await admin.unsafe(`DROP ROLE IF EXISTS ${name}`)
   }
 
   beforeAll(async () => {
     const url = new URL(adminUrl!)
     admin = postgres(adminUrl!, { max: 1 })
-    await dropRole()
     await admin.unsafe(`CREATE DATABASE ${databaseName}`)
     url.pathname = `/${databaseName}`
     databaseUrl = url.href
@@ -78,11 +81,11 @@ describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgre
   describe('role setup in migrate()', () => {
     it('creates the role, marks SQL ready, and grants select on exactly the three views', async () => {
       expect(aiDatabase.aiSqlReady()).toBe(true)
-      const [role] = await admin`SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit FROM pg_roles WHERE rolname = 'receiptbox_ai'`
+      const [role] = await admin`SELECT rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, rolinherit FROM pg_roles WHERE rolname = ${aiRole}`
       expect(role).toMatchObject({ rolcanlogin: true, rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolinherit: false })
       const grants = await sql<{ table: string, privilege: string }[]>`
         SELECT table_name AS "table", privilege_type AS privilege FROM information_schema.role_table_grants
-        WHERE grantee = 'receiptbox_ai' AND table_schema = 'public' ORDER BY table_name
+        WHERE grantee = ${aiRole} AND table_schema = 'public' ORDER BY table_name
       `
       expect(grants).toEqual([
         { table: 'grocery_categories', privilege: 'SELECT' },
@@ -95,7 +98,7 @@ describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgre
       await migrate()
       await migrate()
       expect(await ai`SELECT 1 AS ok`).toEqual([{ ok: 1 }])
-      await sql`REVOKE ALL ON grocery_entry_details FROM receiptbox_ai`
+      await sql.unsafe(`REVOKE ALL ON grocery_entry_details FROM ${aiRole}`)
       await migrate()
       expect(await ai`SELECT count(*)::int AS n FROM grocery_entry_details`).toEqual([{ n: 0 }])
     })
@@ -136,13 +139,13 @@ describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgre
       const limited = postgres(url.href, { max: 1 })
       const warn = vi.fn()
       try {
-        expect(await aiDatabase.setupAiRole(limited as any, 'whatever', warn)).toBe(true)
+        expect(await limited.begin(tx => aiDatabase.setupAiRole(tx, 'whatever', warn))).toBe(true)
         expect(warn).not.toHaveBeenCalled()
-        await admin.unsafe('ALTER ROLE receiptbox_ai RENAME TO receiptbox_ai_away')
+        await admin.unsafe(`ALTER ROLE ${aiRole} RENAME TO ${aiRole}_away`)
         try {
-          expect(await aiDatabase.setupAiRole(limited as any, 'whatever', warn)).toBe(false)
+          expect(await limited.begin(tx => aiDatabase.setupAiRole(tx, 'whatever', warn))).toBe(false)
         } finally {
-          await admin.unsafe('ALTER ROLE receiptbox_ai_away RENAME TO receiptbox_ai')
+          await admin.unsafe(`ALTER ROLE ${aiRole}_away RENAME TO ${aiRole}`)
         }
       } finally {
         await limited.end()
@@ -150,6 +153,105 @@ describe.skipIf(!adminUrl)('Ask tools and the receiptbox_ai role on real Postgre
       }
       expect(warn).toHaveBeenCalledTimes(1)
       expect(warn.mock.calls[0]![0]).toMatch(/CREATEROLE/)
+    })
+  })
+
+  describe('as a NOSUPERUSER CREATEROLE app role (the documented production shape)', () => {
+    const creatorDb = `${databaseName}_c`
+    let creatorUrl: string
+
+    const withCreator = async (role: string, body: (modules: { migrate: () => Promise<void>, db: () => postgres.Sql, ai: typeof aiDatabase }) => Promise<void>) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      process.env.DATABASE_URL = creatorUrl
+      process.env.AI_DATABASE_ROLE = role
+      vi.resetModules()
+      const fresh = await import('../server/utils/db')
+      const ai = await import('../server/utils/ai-database')
+      try {
+        await body({ migrate: fresh.migrate, db: fresh.db as () => postgres.Sql, ai })
+        return warn
+      } finally {
+        await fresh.db().end()
+        process.env.DATABASE_URL = databaseUrl
+        process.env.AI_DATABASE_ROLE = aiRole
+        warn.mockRestore()
+      }
+    }
+
+    beforeAll(async () => {
+      await admin.unsafe(`CREATE ROLE ${creatorRole} LOGIN PASSWORD 'c' NOSUPERUSER CREATEROLE`)
+      await admin.unsafe(`CREATE DATABASE ${creatorDb} OWNER ${creatorRole}`)
+      const url = new URL(databaseUrl)
+      url.pathname = `/${creatorDb}`
+      url.username = creatorRole
+      url.password = 'c'
+      creatorUrl = url.href
+    })
+
+    afterAll(async () => {
+      await admin.unsafe(`DROP DATABASE IF EXISTS ${creatorDb} WITH (FORCE)`)
+    })
+
+    it('keeps the role usable across restarts: create, then password-only ALTER, twice more through setupAiRole', async () => {
+      const role = `${aiRole}_c`
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        await withCreator(role, async ({ migrate, db, ai }) => {
+          await migrate()
+          expect(ai.aiSqlReady()).toBe(true)
+          const creator = db()
+          // A restart: migrate() must still commit its own work, here proven by it recreating a dropped view.
+          await creator`DROP VIEW grocery_receipt_details`
+          await migrate()
+          expect(ai.aiSqlReady()).toBe(true)
+          expect((await creator`SELECT to_regclass('grocery_receipt_details')::text AS view`)[0]!.view).toBe('grocery_receipt_details')
+          await creator.begin(async (tx) => {
+            expect(await ai.setupAiRole(tx, 'second-password')).toBe(true)
+            expect(await ai.setupAiRole(tx, 'third-password')).toBe(true)
+          })
+          const limited = postgres(...ai.aiConnection(creatorUrl, undefined, 'third-password'))
+          try {
+            expect(await limited`SELECT count(*)::int AS n FROM grocery_receipt_details`).toEqual([{ n: 0 }])
+          } finally {
+            await limited.end()
+          }
+          const [attributes] = await admin`SELECT rolsuper, rolcreatedb, rolcreaterole, rolinherit FROM pg_roles WHERE rolname = ${role}`
+          expect(attributes).toEqual({ rolsuper: false, rolcreatedb: false, rolcreaterole: false, rolinherit: false })
+        })
+        expect(warn).not.toHaveBeenCalled()
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('a role-setup failure logs one warning, disables SQL, and never aborts migrate()', async () => {
+      // The role exists but was not created by this app role, so ALTER ROLE is refused.
+      const role = `${aiRole}_f`
+      await admin.unsafe(`CREATE ROLE ${role} LOGIN PASSWORD 'x' NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT`)
+      const warnings: string[] = []
+      await withCreator(role, async ({ migrate, db, ai }) => {
+        vi.spyOn(console, 'warn').mockImplementation((message: string) => { warnings.push(message) })
+        await migrate()
+        await db()`DROP VIEW grocery_receipt_details`
+        await migrate()
+        expect(ai.aiSqlReady()).toBe(false)
+        expect((await db()`SELECT to_regclass('grocery_receipt_details')::text AS view`)[0]!.view).toBe('grocery_receipt_details')
+      })
+      expect(warnings).toHaveLength(2) // one per migrate(), none thrown
+      expect(warnings[0]).toMatch(/Could not set up the .* role; the Ask SQL tool is disabled/)
+    })
+
+    it('refuses an existing role that gained privileges', async () => {
+      const role = `${aiRole}_c`
+      await admin.unsafe(`ALTER ROLE ${role} CREATEDB`)
+      const warnings: string[] = []
+      await withCreator(role, async ({ migrate, ai }) => {
+        vi.spyOn(console, 'warn').mockImplementation((message: string) => { warnings.push(message) })
+        await migrate()
+        expect(ai.aiSqlReady()).toBe(false)
+      })
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toMatch(/unexpected attributes/)
     })
   })
 

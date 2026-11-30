@@ -178,7 +178,16 @@ model calls read-only tools on the server (item search, price history, price
 anomalies, store price gaps, spending changes) and the page shows each tool it
 ran. Tool results, which include item names, stores, dates and prices from your
 receipts, are sent to the AI provider as part of the conversation. Conversations
-are not saved on the server.
+are not saved on the server, but requests use the provider's default response
+storage (Receipt Box does not set `store: false`) because follow-up rounds
+continue with `previous_response_id`. With OpenAI that means tool outputs are
+retained under your account's data-retention settings. Provider and database
+errors are logged on the server; the browser only sees generic messages (except
+`run_sql` database errors, which the model needs).
+
+Ask has no rate limit or spending cap, and one question can make up to six
+provider calls. With `AUTH_MODE=disabled`, anyone who can reach the API can spend
+your key, so keep it behind your proxy or enable OIDC.
 
 `GET /api/ask` returns `{ enabled, sql }`. `POST /api/ask` takes
 `{ messages: [{ role, content }] }` (1-50 messages, 4000 characters each, ending
