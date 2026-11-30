@@ -399,7 +399,7 @@ function unitCurrency(value: number) {
       </section>
 
       <p class="mb-10 text-title text-pretty">
-        You spent <strong><MoneyAmount :value="monthlySpendTotal" /></strong> across {{ data.summary.receipts.toLocaleString() }} receipts and {{ data.summary.items.toLocaleString() }} unique items.
+        You spent <strong>{{ formatCurrency(monthlySpendTotal, { whole: true }) }}</strong> across {{ data.summary.receipts.toLocaleString() }} receipts and {{ data.summary.items.toLocaleString() }} unique items.
       </p>
 
       <section class="highlight-panel mb-10 border-t border-line pt-6" aria-labelledby="category-price-heading">
