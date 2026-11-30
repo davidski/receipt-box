@@ -197,7 +197,7 @@ Exclude non_grocery rows from spending questions.`
 
 export function askInstructions(sqlEnabled: boolean) {
   return 'You answer questions about the user\'s grocery receipts. Always ground answers in tool results; never invent prices, stores, or dates. '
-    + 'Use search_items first to find exact item names. Dates are YYYY-MM-DD and today is ' + new Date().toISOString().slice(0, 10) + '. '
+    + 'Use high-level tools first, especially search_items to find exact item names. For spending changes between two named months, use spending_comparison; for broader trends use spending_changes. Batch independent item lookups into one search_items call using queries. Gather the needed evidence, then answer from those results without repeating searches unless they leave a specific gap. Dates are YYYY-MM-DD and today is ' + new Date().toISOString().slice(0, 10) + '. '
     + 'Amounts are dollars. Unit prices are per 100 g, per 100 mL, each, or per unit. Answer in short plain text with no markdown. '
     + 'If the data cannot answer the question, say so.'
     + (sqlEnabled ? viewSchemas : '')
@@ -294,7 +294,7 @@ export async function streamAsk(config: AiConfig, { messages, tools, runTool, em
       clearTimeout(timer)
       if (!completedId) return fail('The AI response ended unexpectedly')
       if (!calls.size) return emit('done', {})
-      if (round === maxRounds - 1) return fail('Too many steps')
+      if (round === maxRounds - 1) return fail('I could not finish this answer within the tool-call limit. Please narrow the question and try again.')
 
       input = await Promise.all([...calls.values()].map(async (call) => {
         let args: Record<string, unknown> = {}

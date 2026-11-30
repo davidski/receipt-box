@@ -172,7 +172,7 @@ describe('streamAsk', () => {
     const fetchMock = stub(round, round, round, round, round, round, round)
     const events = await run()
     assert.equal(fetchMock.mock.callCount(), 6)
-    assert.deepEqual(events.at(-1), ['error', { message: 'Too many steps' }])
+    assert.deepEqual(events.at(-1), ['error', { message: 'I could not finish this answer within the tool-call limit. Please narrow the question and try again.' }])
     assert.equal(events.filter(([event]) => event === 'tool').length, 5)
   })
 
@@ -242,4 +242,8 @@ test('askInstructions only describes the views when SQL is enabled', () => {
   assert.doesNotMatch(askInstructions(false), /run_sql/)
   assert.match(askInstructions(true), /grocery_entry_details\(/)
   assert.match(askInstructions(false), new RegExp(new Date().toISOString().slice(0, 10)))
+  assert.match(askInstructions(false), /high-level tools first/)
+  assert.match(askInstructions(false), /Batch independent item lookups.*queries/)
+  assert.match(askInstructions(false), /without repeating searches/)
+  assert.match(askInstructions(false), /For spending changes between two named months, use spending_comparison/)
 })
