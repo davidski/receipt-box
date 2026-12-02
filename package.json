@@ -20,7 +20,7 @@
     "exceljs": "4.4.0",
     "nuxt": "4.7.1",
     "nuxt-auth-utils": "0.5.30",
-    "postgres": "3.4.10",
+    "postgres": "4.2.0",
     "vue": "3.5.46",
     "vue-router": "5.6.0"
   },
