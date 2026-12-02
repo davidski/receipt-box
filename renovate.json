@@ -12,6 +12,11 @@
       "enabled": false
     },
     {
+      "description": "vue-tsc needs the TypeScript JS API, which TypeScript 7 (native) does not ship yet",
+      "matchPackageNames": ["typescript"],
+      "allowedVersions": "<7"
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^0/",
       "groupName": "non-major dependencies",
