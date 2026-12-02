@@ -22,6 +22,12 @@
       "allowedVersions": "<2"
     },
     {
+      "description": "CI Postgres tracks production (postgres:18-alpine); a major needs a production data upgrade first",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "allowedVersions": "<19"
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^0/",
       "groupName": "non-major dependencies",
