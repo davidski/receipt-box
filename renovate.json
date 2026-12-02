@@ -17,6 +17,11 @@
       "allowedVersions": "<7"
     },
     {
+      "description": "Tests import h3 directly and must match the h3 v1 that Nitro 2 runs on",
+      "matchPackageNames": ["h3"],
+      "allowedVersions": "<2"
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^0/",
       "groupName": "non-major dependencies",
