@@ -33,7 +33,7 @@
     "h3": "1.15.11",
     "happy-dom": "21.0.4",
     "tailwindcss": "4.3.5",
-    "typescript": "5.9.3",
+    "typescript": "7.0.2",
     "vitest": "4.1.12",
     "vue-eslint-parser": "10.5.1",
     "vue-tsc": "3.3.14"
