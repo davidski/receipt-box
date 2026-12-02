@@ -5,6 +5,13 @@
   "vulnerabilityAlerts": { "enabled": true },
   "packageRules": [
     {
+      "description": "Range-scoped overrides pin vulnerable versions to a fixed release in the same major",
+      "matchDepTypes": ["pnpm-workspace.overrides"],
+      "matchPackageNames": ["/@[<>=]/"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^0/",
       "groupName": "non-major dependencies",
