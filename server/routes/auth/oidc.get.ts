@@ -1,3 +1,4 @@
+import { createError, defineEventHandler, sendRedirect, useRuntimeConfig } from 'nuxt/server'
 import { getAuthMode } from '../../utils/auth-policy'
 
 const oidcHandler = defineOAuthOidcEventHandler({
@@ -14,10 +15,10 @@ const oidcHandler = defineOAuthOidcEventHandler({
         preferredUsername: user.preferred_username
       }
     })
-    return sendRedirect(event, useRuntimeConfig(event).app.baseURL)
+    return sendRedirect(event, useRuntimeConfig().app.baseURL)
   },
   onError(event) {
-    const baseURL = useRuntimeConfig(event).app.baseURL
+    const baseURL = useRuntimeConfig().app.baseURL
     return sendRedirect(event, `${baseURL}login?error=oidc`)
   }
 })
