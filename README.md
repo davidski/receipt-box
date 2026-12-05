@@ -103,16 +103,16 @@ database together. It publishes both services on loopback by default; see
 
 While not enabled by default, an OIDC provider such as [Pocket ID](https://pocket-id.org/) can be used to auth users.
 
-A user-set `NUXT_SESSION_PASSWORD` is used to seal Receipt Box's
+A user-set `NUXT_APP_SECRET` is used to seal Receipt Box's
 session cookies. This can be generated with `openssl rand -base64 48`, after which it
 should be treated as a secret.
 
-Assign the command's output to `NUXT_SESSION_PASSWORD` in `.env`, then set the
+Assign the command's output to `NUXT_APP_SECRET` in `.env`, then set the
 OIDC variables on the application container:
 
 ```dotenv
 AUTH_MODE=oidc
-NUXT_SESSION_PASSWORD=replace-with-at-least-32-random-characters
+NUXT_APP_SECRET=replace-with-at-least-32-random-characters
 NUXT_OAUTH_OIDC_CLIENT_ID=receipt-box
 NUXT_OAUTH_OIDC_CLIENT_SECRET=replace-with-the-oidc-client-secret
 NUXT_OAUTH_OIDC_OPENID_CONFIG=https://auth.example.com/application/o/receipt-box/.well-known/openid-configuration
@@ -232,7 +232,7 @@ The application uses these settings:
 | `DATABASE_URL` | At container start | Private PostgreSQL connection string used only by the server |
 | `DATABASE_SOCKET_PATH` | At container start | Optional full Unix socket filename that overrides the URL host and port |
 | `AUTH_MODE` | At container start | Optional authentication mode: `disabled` by default or `oidc` |
-| `NUXT_SESSION_PASSWORD` | At container start | Secret of at least 32 characters used to seal app session cookies; required for OIDC sign-in |
+| `NUXT_APP_SECRET` | At container start | Secret of at least 32 characters from which app session cookies are sealed; required for OIDC sign-in (replaces `NUXT_SESSION_PASSWORD`, ignored since nuxt-auth-utils 0.6) |
 | `NUXT_OAUTH_OIDC_CLIENT_ID` | At container start | OIDC relying-party client identifier |
 | `NUXT_OAUTH_OIDC_CLIENT_SECRET` | At container start | OIDC relying-party client secret |
 | `NUXT_OAUTH_OIDC_OPENID_CONFIG` | At container start | Full URL of the provider's OpenID configuration document |
