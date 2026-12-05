@@ -34,18 +34,27 @@ describe('parseAuthMode', () => {
 describe('missingOidcEnvironment', () => {
   test('reports every missing or blank OIDC setting', () => {
     assert.deepEqual(missingOidcEnvironment({
-      NUXT_SESSION_PASSWORD: ' ',
+      NUXT_APP_SECRET: ' ',
       NUXT_OAUTH_OIDC_CLIENT_ID: 'client'
     }), [
-      'NUXT_SESSION_PASSWORD',
+      'NUXT_APP_SECRET',
       'NUXT_OAUTH_OIDC_CLIENT_SECRET',
       'NUXT_OAUTH_OIDC_OPENID_CONFIG'
     ])
   })
 
+  test('does not accept the legacy NUXT_SESSION_PASSWORD in place of NUXT_APP_SECRET', () => {
+    assert.deepEqual(missingOidcEnvironment({
+      NUXT_SESSION_PASSWORD: 'a legacy session password',
+      NUXT_OAUTH_OIDC_CLIENT_ID: 'client',
+      NUXT_OAUTH_OIDC_CLIENT_SECRET: 'secret',
+      NUXT_OAUTH_OIDC_OPENID_CONFIG: 'https://auth.example.test/.well-known/openid-configuration'
+    }), ['NUXT_APP_SECRET'])
+  })
+
   test('accepts a complete configuration', () => {
     assert.deepEqual(missingOidcEnvironment({
-      NUXT_SESSION_PASSWORD: 'a secure session password',
+      NUXT_APP_SECRET: 'a secure app secret',
       NUXT_OAUTH_OIDC_CLIENT_ID: 'client',
       NUXT_OAUTH_OIDC_CLIENT_SECRET: 'secret',
       NUXT_OAUTH_OIDC_OPENID_CONFIG: 'https://auth.example.test/.well-known/openid-configuration'

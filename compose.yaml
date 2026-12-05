@@ -29,7 +29,7 @@ services:
     environment:
       DATABASE_URL: postgres://receiptbox:local-receipt-box-only@postgres:5432/receiptbox
       AUTH_MODE: ${AUTH_MODE:-disabled}
-      NUXT_SESSION_PASSWORD: ${NUXT_SESSION_PASSWORD:-}
+      NUXT_APP_SECRET: ${NUXT_APP_SECRET:-}
       NUXT_OAUTH_OIDC_CLIENT_ID: ${NUXT_OAUTH_OIDC_CLIENT_ID:-}
       NUXT_OAUTH_OIDC_CLIENT_SECRET: ${NUXT_OAUTH_OIDC_CLIENT_SECRET:-}
       NUXT_OAUTH_OIDC_OPENID_CONFIG: ${NUXT_OAUTH_OIDC_OPENID_CONFIG:-}

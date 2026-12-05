@@ -1,7 +1,7 @@
 export type ReceiptBoxAuthMode = 'disabled' | 'oidc'
 
 const oidcEnvironmentKeys = [
-  'NUXT_SESSION_PASSWORD',
+  'NUXT_APP_SECRET',
   'NUXT_OAUTH_OIDC_CLIENT_ID',
   'NUXT_OAUTH_OIDC_CLIENT_SECRET',
   'NUXT_OAUTH_OIDC_OPENID_CONFIG'
