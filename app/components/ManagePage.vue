@@ -91,7 +91,7 @@ const categoryMergeSelection = reactive<Record<string, string | undefined>>({})
 // Field spacing recipe from the design doc (Inputs, Field spacing); Manage forms keep a muted bold label.
 const fieldSpacing = { container: 'mt-1.5 grid gap-2', help: 'mt-0', error: 'mt-0' }
 const manageField = { ...fieldSpacing, label: 'font-bold text-muted' }
-const mergeTriggerUi = { base: 'touch-target w-auto max-w-full rounded-control border-0 px-2.5 py-1.5 text-sm md:text-sm', placeholder: 'text-ink', leadingIcon: 'text-ink', trailingIcon: 'text-ink', content: 'w-60' }
+const mergeTriggerUi = { base: 'touch-target w-auto max-w-full rounded-control border-0 py-1.5 text-sm md:text-sm', placeholder: 'text-ink', leadingIcon: 'text-ink', trailingIcon: 'text-ink', content: 'w-60' }
 const categoryBusyId = ref<string | null>(null)
 const categoryError = ref('')
 const itemTargets = reactive<Record<string, string>>({})
