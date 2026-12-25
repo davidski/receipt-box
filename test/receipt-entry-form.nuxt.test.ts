@@ -807,6 +807,21 @@ describe('receipt item entry interactions', () => {
     edit.unmount()
   })
 
+  it('does not autosave after unmounting while the receipt match check is still in flight', async () => {
+    matchingReceipt = receipt()
+    const wrapper = await mountForm('Test Store', 'receipt-1')
+    await wrapper.get('[aria-label="Unlock to change the date"]').trigger('click')
+    await wrapper.get('input[type="date"]').setValue('2026-08-12')
+    wrapper.unmount()
+
+    await vi.advanceTimersByTimeAsync(0)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(700)
+    await flushPromises()
+
+    expect(entryBodies).toEqual([])
+  })
+
   it('clearly labels the action that clears an item category', async () => {
     const wrapper = await mountForm()
     await wrapper.get('[data-line-details]').trigger('click')
@@ -1691,7 +1706,7 @@ describe('receipt line reordering', () => {
 
     expect(orderRequests).toEqual([{ method: 'PUT', body: { entryIds: ['entry-2', 'entry-1'] } }])
     expect(wrapper.get('[data-order-status]').text()).toBe('Order saved')
-    expect(entryBodies).toHaveLength(0)
+    expect(entryBodies).toEqual([])
   })
 
   it('sends one request with the final order after several quick moves', async () => {

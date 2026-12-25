@@ -1109,6 +1109,8 @@ function autosaveAttemptKey() {
 
 function scheduleAutosave() {
   clearTimeout(autosaveTimer)
+  // A request that settles after unmount must not start a save the unmount cleanup can no longer clear.
+  if (unmounting) return
   if (saving.value || checkingReceiptMatch.value || receiptMatchFailed.value || matchingReceipt.value || pendingDuplicateMerge.value || pendingBackfill.value) return
   const validHeader = /^\d{4}-\d{2}-\d{2}$/.test(form.purchasedOn) && Boolean(form.location.trim())
   const attemptKey = autosaveAttemptKey()

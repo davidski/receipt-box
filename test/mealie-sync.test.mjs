@@ -348,7 +348,7 @@ describe('Mealie catalog sync', () => {
 
   test('logs a non-Error rejection as unknown', async () => {
     database.sql.begin = () => Promise.reject('boom')
-    await assert.rejects(sync())
+    await assert.rejects(sync(), error => error === 'boom')
     assert.equal(logged.mock.calls[0].arguments[0], 'Mealie sync failed: unknown error')
   })
 

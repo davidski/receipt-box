@@ -37,8 +37,8 @@ describe('category normalization', () => {
     assert.equal(normalizeCategory(undefined), undefined)
     assert.equal(normalizeCategory(null), null)
     assert.equal(normalizeCategory('🥕'.repeat(100)), '🥕'.repeat(100))
-    for (const value of ['', '  ', 4, 'x'.repeat(101)]) {
-      assert.throws(() => normalizeCategory(value))
+    for (const [value, message] of [['', /required/], ['  ', /required/], [4, /must be a string/], ['x'.repeat(101), /100 characters/]]) {
+      assert.throws(() => normalizeCategory(value), { name: 'TypeError', message })
     }
   })
 

@@ -22,6 +22,8 @@ let mealieConfigured: boolean
 let foodSearches: string[]
 
 beforeEach(() => {
+  // The page debounces cost (300 ms) and search (160 ms); tests jump the clock past them. Time still advances for the mount path.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
   bodies = []
   reply = () => ({ lines: [], total: 0, excluded: 0 })
   calls = []
@@ -64,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
 })
 
@@ -71,7 +74,7 @@ async function mountAt(query: string) {
   // UApp supplies the tooltip provider the food toggle needs.
   const wrapper = await mountSuspended({ render: () => h(UApp, null, () => h(RecipePage)) }, { route: `/recipe${query}`, attachTo: document.body })
   mounted.push(wrapper)
-  await new Promise(resolve => setTimeout(resolve, 450))
+  await vi.advanceTimersByTimeAsync(450)
   await flushPromises()
   return wrapper
 }
@@ -182,7 +185,7 @@ describe('Recipe cost page', () => {
     expect(options.map(option => option.textContent?.trim())).toContain('g')
     const grams = options.find(option => option.textContent?.trim() === 'g')!
     ;(grams as HTMLElement).click()
-    await new Promise(resolve => setTimeout(resolve, 450))
+    await vi.advanceTimersByTimeAsync(450)
     await flushPromises()
     expect(bodies.at(-1)!.lines).toEqual([{ item: 'Flour', quantity: 100, unit: 'g' }])
   })
@@ -230,7 +233,7 @@ describe('Recipe cost page', () => {
   })
 
   describe('saved recipes', () => {
-    const settle = async () => { await new Promise(resolve => setTimeout(resolve, 60)); await flushPromises() }
+    const settle = async () => { await vi.advanceTimersByTimeAsync(60); await flushPromises() }
     const costOf = (total: number) => () => ({ lines: [{ item: 'Flour', cost: total, sale: false, error: null }], total, excluded: 0 })
     const button = (wrapper: any, label: string) => wrapper.findAll('button').find((b: any) => b.text().includes(label))
     const typeName = async (wrapper: any, value: string) => wrapper.get('input[aria-label="Recipe name"]').setValue(value)
@@ -298,7 +301,7 @@ describe('Recipe cost page', () => {
       const wrapper = await mountAt('?recipe=7')
       reply = () => ({ lines: [], total: 0, excluded: 0 })
       await wrapper.get('button[aria-label="Remove line 1"]').trigger('click')
-      await new Promise(resolve => setTimeout(resolve, 50))
+      await vi.advanceTimersByTimeAsync(450)
       expect(wrapper.get('[data-recipe-snapshot]').text()).not.toContain('now')
       expect(wrapper.find('[data-recipe-change]').exists()).toBe(false)
       expect(button(wrapper, 'Update saved price')).toBeUndefined()
@@ -737,7 +740,7 @@ describe('Line breakdowns', () => {
     expect(panels(wrapper)[0]!.text()).toContain('100 of 2,267.96 g')
 
     await wrapper.findAll('[data-recipe-line] input[type="number"]')[0]!.setValue(300)
-    await new Promise(resolve => setTimeout(resolve, 450))
+    await vi.advanceTimersByTimeAsync(450)
     await flushPromises()
     expect(panels(wrapper)[0]!.text()).toContain('300 of 2,267.96 g')
     expect(panels(wrapper)[0]!.text()).toContain('13% of the package')
@@ -757,7 +760,7 @@ describe('Line breakdowns', () => {
 describe('Recipe cost page food lines', () => {
   const foodLine = { foodId: FLOUR, foodName: 'Flour', quantity: 2, unit: 'cup' }
   const settle = async () => {
-    await new Promise(resolve => setTimeout(resolve, 450))
+    await vi.advanceTimersByTimeAsync(450)
     await flushPromises()
   }
   const toggle = (wrapper: Awaited<ReturnType<typeof mountAt>>, label: string) => wrapper.find(`button[aria-label="${label}"]`)
