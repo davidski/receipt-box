@@ -924,6 +924,23 @@ function cancelCreateItem(line: ReceiptLine) {
   requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`[data-line-item="${line.key}"]`)?.focus())
 }
 
+// Tab from Item: commit typed text that was never picked, so the row keeps it.
+async function commitTypedItem(line: ReceiptLine, event: KeyboardEvent) {
+  const typed = line.searchTerm.trim()
+  if (!typed || typed === line.item.trim()) return
+  event.preventDefault()
+  line.itemMenuOpen = false
+  const same = (suggestion: Suggestion) => suggestion.value.trim().toLowerCase() === typed.toLowerCase()
+  let match = line.suggestions.find(same)
+  if (!match) {
+    const fresh = await $fetch<Suggestion[]>(apiUrl('/suggestions'), { query: { field: 'item', q: typed, limit: 8 } }).catch(() => [])
+    if (line.searchTerm.trim() !== typed) return
+    match = fresh.find(same)
+  }
+  if (match) chooseItem(line, match)
+  else requestCreateItem(line, typed)
+}
+
 function closeItemMenu(line: ReceiptLine) {
   line.itemMenuOpen = false
 }
@@ -1480,6 +1497,7 @@ async function deleteReceipt() {
             placeholder="Start typing an item…"
             @update:search-term="searchItems(line, $event)"
             @create="requestCreateItem(line, $event)"
+            @keydown.tab.exact="commitTypedItem(line, $event)"
             @keydown.meta.enter.exact.prevent="finishLine(line)"
             @keydown.ctrl.enter.exact.prevent="finishLine(line)"
             :ui="{ base: 'px-2.5 py-2' }"

@@ -28,6 +28,9 @@ const UInput = defineComponent({
   }
 })
 
+// Real UInputMenu only updates the search term while typing; most tests opt out for brevity.
+let itemTypingSetsModel = true
+
 const UInputMenu = defineComponent({
   inheritAttrs: false,
   props: {
@@ -46,7 +49,7 @@ const UInputMenu = defineComponent({
         value: props.modelValue,
         onInput: (event: Event) => {
           const value = (event.target as HTMLInputElement).value
-          if (!('data-line-category' in attrs)) emit('update:modelValue', value)
+          if (!('data-line-category' in attrs) && (itemTypingSetsModel || !('data-line-item' in attrs))) emit('update:modelValue', value)
           emit('update:searchTerm', value)
         }
       }),
@@ -186,6 +189,7 @@ beforeEach(() => {
   backfillCounts = { size: 1, unit: 1, either: 1 }
   backfillUpdates = []
   suggestions = []
+  itemTypingSetsModel = true
   categories = ['Beverages']
   suggestedCategory = null
   categorySuggestionPromise = null
@@ -1309,6 +1313,58 @@ describe('receipt line keyboard flow', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(wrapper.findAll('[data-receipt-line]')).toHaveLength(2)
     expect(document.activeElement).toBe(wrapper.findAll('[data-line-item]')[1]!.element)
+  })
+
+  describe('Tab from a typed item that was never picked', () => {
+    beforeEach(() => { itemTypingSetsModel = false })
+
+    async function typeItemAndTab(value: string) {
+      const wrapper = await mountForm()
+      await wrapper.get('[data-line-item]').setValue(value)
+      const event = new KeyboardEvent('keydown', { key: 'Tab', cancelable: true })
+      wrapper.get('[data-line-item]').element.dispatchEvent(event)
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(0)
+      return { wrapper, event }
+    }
+
+    it('commits an existing item matched case-insensitively and moves to Price', async () => {
+      suggestions = [{ value: 'Oat Milk', size: '64', unit: 'fl oz', price: '3.00' }]
+      const { wrapper, event } = await typeItemAndTab('  oat milk ')
+
+      expect(event.defaultPrevented).toBe(true)
+      expect((wrapper.get('[data-line-item]').element as HTMLInputElement).value).toBe('Oat Milk')
+      expect((wrapper.get('[data-line-size]').element as HTMLInputElement).value).toBe('64')
+      expect(document.activeElement).toBe(wrapper.get('[data-line-price]').element)
+    })
+
+    it('asks to create an unknown item instead of dropping it', async () => {
+      suggestions = [{ value: 'Oat Milk', size: '64', unit: 'fl oz', price: '3.00' }]
+      const { wrapper, event } = await typeItemAndTab('Example Kombucha')
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(wrapper.text()).toContain('Example Kombucha')
+      expect(document.activeElement).toBe(wrapper.get('[data-confirm-item]').element)
+    })
+
+    it('leaves Tab alone when nothing was typed', async () => {
+      const { wrapper, event } = await typeItemAndTab('   ')
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(wrapper.find('[data-confirm-item]').exists()).toBe(false)
+    })
+
+    it('ignores a stale lookup when the text changes while it is pending', async () => {
+      const wrapper = await mountForm()
+      const input = wrapper.get('[data-line-item]')
+      await input.setValue('Example Kombucha')
+      input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+      await input.setValue('Example Kefir')
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(wrapper.find('[data-confirm-item]').exists()).toBe(false)
+    })
   })
 
   it('tabs from Unit through the sale and details toggles to the next row', async () => {
