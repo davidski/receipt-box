@@ -41,7 +41,7 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
   }
   const dropRole = async () => {
     // Databases go first so the roles hold no privileges when they are dropped.
-    for (const name of [aiRole, `${aiRole}_away`, `${aiRole}_c`, `${aiRole}_f`, limitedRole, creatorRole]) await admin.unsafe(`DROP ROLE IF EXISTS ${name}`)
+    for (const name of [aiRole, `${aiRole}_away`, `${aiRole}_c`, `${aiRole}_f`, `${aiRole}_p`, limitedRole, creatorRole]) await admin.unsafe(`DROP ROLE IF EXISTS ${name}`)
   }
 
   beforeAll(async () => {
@@ -258,7 +258,11 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
     })
 
     it('refuses an existing role that gained privileges', async () => {
-      const role = `${aiRole}_c`
+      const role = `${aiRole}_p`
+      await withCreator(role, async ({ migrate, ai }) => {
+        await migrate()
+        expect(ai.aiSqlReady()).toBe(true)
+      })
       await admin.unsafe(`ALTER ROLE ${role} CREATEDB`)
       const warnings: string[] = []
       await withCreator(role, async ({ migrate, ai }) => {
@@ -283,15 +287,17 @@ describe.skipIf(!adminUrl)('Ask tools and the AI role on real Postgres', () => {
     })
 
     it('blocks writes, even through a writable CTE', async () => {
-      await expect(tool('run_sql', { query: "DELETE FROM grocery_entry_details" })).rejects.toThrow()
+      // runSql wraps the query in SELECT * FROM (...), so a bare DML statement cannot even parse.
+      await expect(tool('run_sql', { query: "DELETE FROM grocery_entry_details" })).rejects.toThrow(/syntax error/)
       await expect(tool('run_sql', { query: "WITH d AS (DELETE FROM grocery_entries RETURNING 1) SELECT * FROM d" })).rejects.toThrow(/data-modifying|read-only|permission denied/)
-      await expect(tool('run_sql', { query: "SELECT set_config('transaction_read_only', 'off', true)" })).rejects.toThrow()
+      await expect(tool('run_sql', { query: "SELECT set_config('transaction_read_only', 'off', true)" })).rejects.toThrow(/read-write mode must be set before any query/)
       expect(await sql`SELECT count(*)::int AS n FROM grocery_entries`).toEqual([{ n: 1 }])
     })
 
     it('rejects a second statement', async () => {
-      await expect(tool('run_sql', { query: 'SELECT 1; SELECT 2' })).rejects.toThrow()
-      await expect(tool('run_sql', { query: 'SELECT 1; DROP TABLE grocery_entries' })).rejects.toThrow()
+      // The subquery wrapper turns the ';' into a parse error before the extended protocol is involved.
+      await expect(tool('run_sql', { query: 'SELECT 1; SELECT 2' })).rejects.toThrow(/syntax error/)
+      await expect(tool('run_sql', { query: 'SELECT 1; DROP TABLE grocery_entries' })).rejects.toThrow(/syntax error/)
       expect((await sql`SELECT to_regclass('grocery_entries') AS t`)[0]!.t).toBe('grocery_entries')
     })
 

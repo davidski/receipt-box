@@ -66,6 +66,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
   mounted.splice(0).forEach(wrapper => wrapper.unmount())
   releaseReceiptResponse?.()
   releaseReceiptResponse = undefined
@@ -88,11 +89,11 @@ async function mountBrowser(route = '/', attachTo?: HTMLElement) {
 
 describe('Receipts home', () => {
   it('starts on today and offers Add when that day is empty', async () => {
-    const now = new Date()
-    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2031, 1, 3, 12) })
     const wrapper = await mountBrowser()
+    vi.useRealTimers()
     const add = wrapper.findAll('a').find(link => link.text() === 'Add receipt')!
-    expect(add.attributes('href')).toBe(`/receipts/new?date=${today}`)
+    expect(add.attributes('href')).toBe('/receipts/new?date=2031-02-03')
     expect(calendar(wrapper).find('button[aria-pressed="true"]').exists()).toBe(true)
     expect(wrapper.text()).toContain('No receipts for this date.')
   })

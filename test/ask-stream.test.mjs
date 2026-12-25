@@ -238,10 +238,11 @@ describe('streamAsk', () => {
   })
 })
 
-test('askInstructions only describes the views when SQL is enabled', () => {
+test('askInstructions only describes the views when SQL is enabled', (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2031-02-03T12:00:00Z') })
   assert.doesNotMatch(askInstructions(false), /run_sql/)
   assert.match(askInstructions(true), /grocery_entry_details\(/)
-  assert.match(askInstructions(false), new RegExp(new Date().toISOString().slice(0, 10)))
+  assert.match(askInstructions(false), /today is 2031-02-03\./)
   assert.match(askInstructions(false), /high-level tools first/)
   assert.match(askInstructions(false), /Batch independent item lookups.*queries/)
   assert.match(askInstructions(false), /without repeating searches/)

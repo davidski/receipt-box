@@ -243,7 +243,7 @@ export function askToolDefs(sqlEnabled: boolean) {
   }))
 }
 
-// Executes in a read-only transaction as the limited role; a second statement is rejected because bound parameters force the extended protocol.
+// Executes in a read-only transaction as the limited role; the SELECT * FROM (...) wrapper makes a second statement or bare DML a syntax error, and bound parameters (extended protocol) would also refuse multiple statements.
 export async function runSql(aiSql: Sql, query: string): Promise<ToolResult> {
   const statement = query.trim().replace(/;\s*$/, '').trim()
   const rows = await aiSql.begin('read only', async (tx) => {
